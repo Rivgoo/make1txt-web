@@ -97,7 +97,7 @@ export function FileTreeNode({
 
   const localPatternCheck = node.relativePath;
   const isLocallyIgnored = localFilters?.customPatterns?.some(
-    (p) => p.pattern === localPatternCheck && p.isActive
+    (p) => p.pattern === localPatternCheck && p.isActive,
   );
   const isPreviewing = previewNode?.id === node.id;
 
@@ -109,6 +109,17 @@ export function FileTreeNode({
 
   const isCsFile = !node.isDirectory && isCSharpFilePath(node.relativePath);
   const hasCsContent = isCsFile || (node.isDirectory && (folderStat?.csharpTotal ?? 0) > 0);
+
+  const ignoreTooltip =
+    node.isIgnored && node.ignoreInfo
+      ? node.ignoreInfo.reason === 'gitignore'
+        ? t('browser.ignoredByGitignore', {
+            file: node.ignoreInfo.sourceFile ?? '.gitignore',
+            line: node.ignoreInfo.lineNumber ?? 1,
+            rule: node.ignoreInfo.rule,
+          })
+        : t('browser.ignoredByRule', { rule: node.ignoreInfo.rule })
+      : undefined;
 
   const handleRowClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -150,13 +161,13 @@ export function FileTreeNode({
       showToast(
         'info',
         t('browser.localFilters'),
-        t('quickSettings.ruleRemoved').replace('{{pattern}}', localPatternCheck)
+        t('quickSettings.ruleRemoved').replace('{{pattern}}', localPatternCheck),
       );
     } else {
       showToast(
         'warning',
         t('browser.localFilters'),
-        t('quickSettings.ruleAdded').replace('{{pattern}}', localPatternCheck)
+        t('quickSettings.ruleAdded').replace('{{pattern}}', localPatternCheck),
       );
     }
   };
@@ -175,7 +186,6 @@ export function FileTreeNode({
     onToggleStructureOnly?.(node);
   };
 
-  // Structure-Only Visual State
   const isDirectMeta =
     node.outputMode === 'structure-only' && node.outputModeSource === 'direct';
   const isInheritedMeta =
@@ -210,7 +220,6 @@ export function FileTreeNode({
     iconColor = 'var(--structure-only-muted)';
   }
 
-  // Dual-Channel Metrics
   const isRegexActive =
     (localFilters?.isOptimizationEnabled ?? false) &&
     appliedOptimizationHash !== 'none';
@@ -232,7 +241,7 @@ export function FileTreeNode({
         appliedOptimizationRules,
         isCSharpEnabled,
         node.csharpCompressionLevel,
-        csOptions
+        csOptions,
       )
     : 'none';
 
@@ -258,7 +267,7 @@ export function FileTreeNode({
       rawFileBytes,
       activeFileBytes,
       baseFileExact,
-      activeFileExact
+      activeFileExact,
     );
 
   const isDirOptimized =
@@ -278,11 +287,10 @@ export function FileTreeNode({
   const percentSaved =
     showOptUI && baseSizeForPercent > 0
       ? Math.round(
-          ((baseSizeForPercent - optSizeForPercent) / baseSizeForPercent) * 100
+          ((baseSizeForPercent - optSizeForPercent) / baseSizeForPercent) * 100,
         )
       : 0;
 
-  // Meta Content (Counts / File Size)
   let metaContent: React.ReactNode = null;
   if (node.isDirectory && folderStat) {
     if (folderStat.absoluteTotal === 0) {
@@ -353,7 +361,6 @@ export function FileTreeNode({
     );
   }
 
-  // Token Display Values
   const totalEligibleTokens = node.isDirectory
     ? (folderStat?.totalEligibleTokens ?? 0)
     : fileBaseTokens;
@@ -465,6 +472,7 @@ export function FileTreeNode({
         className={`tree-node-name ${
           node.isDirectory ? 'tree-node-name--folder' : 'tree-node-name--file'
         }`}
+        title={ignoreTooltip}
       >
         {node.name}
       </span>

@@ -1,6 +1,16 @@
-import type { 
-  FileNode, GeneratorStats, Profile, GlobalSettings, LocalFilters, SubtreeSyncResult, OutputMode 
+import type {
+  FileNode,
+  GeneratorStats,
+  GitignoreScopeMap,
+  Profile,
+  GlobalSettings,
+  LocalFilters,
+  PrunedScanEntry,
+  ScanErrorEntry,
+  SubtreeSyncResult,
+  OutputMode,
 } from '@/core/types/file.types';
+import type { CompiledCustomMatcher } from '@/core/services/IgnoreService';
 import type {
   CSharpCompressionLevel,
   CSharpCompressionOptions,
@@ -46,15 +56,23 @@ export interface DirectorySlice {
   generatedText: string | null;
   previewNode: FileNode | null;
   sessionFileName: string | null;
-  gitignoreRegexes: RegExp[];
-  compiledCustomRegexes: RegExp[];
+  gitignoreSources: Record<string, string>;
+  gitignoreScopes: GitignoreScopeMap;
+  compiledCustomMatchers: CompiledCustomMatcher[];
+  prunedScanEntries: PrunedScanEntry[];
+  scanErrors: ScanErrorEntry[];
+  needsRescanForFilterChanges: boolean;
 
   setActiveTab: (tab: 'tree' | 'result') => void;
   setGeneratedText: (text: string | null) => void;
   setPreviewNode: (node: FileNode | null) => void;
   setSessionFileName: (name: string | null) => void;
   loadDirectory: () => Promise<void>;
-  loadDirectoryFromHandle: (handle: FileSystemDirectoryHandle, applyProfile?: Profile, isRestored?: boolean) => Promise<void>;
+  loadDirectoryFromHandle: (
+    handle: FileSystemDirectoryHandle,
+    applyProfile?: Profile,
+    isRestored?: boolean,
+  ) => Promise<void>;
   loadFromIdeSync: (port: string, token: string) => Promise<void>;
   cancelDirectoryLoad: () => void;
   resyncWorkspace: () => Promise<SubtreeSyncResult>;
@@ -142,6 +160,11 @@ export interface OptimizationSlice {
   applyOptimization: () => void;
 }
 
-export interface FileStore extends 
-  DirectorySlice, SettingsSlice, FiltersSlice, 
-  SelectionSlice, TokenizationSlice, ProfilesSlice, OptimizationSlice {}
+export interface FileStore
+  extends DirectorySlice,
+    SettingsSlice,
+    FiltersSlice,
+    SelectionSlice,
+    TokenizationSlice,
+    ProfilesSlice,
+    OptimizationSlice {}

@@ -105,7 +105,21 @@ export const uk = {
     resyncSuccess: 'Синхронізовано: {{added}} додано, {{updated}} змінено, {{deleted}} видалено.',
     resyncNoChanges: 'Змін на диску не виявлено.',
     resyncError: 'Не вдалося виконати синхронізацію з диска.',
-    noDirectoryLoaded: 'Директорію не завантажено.'
+    noDirectoryLoaded: 'Директорію не завантажено.',
+    scanExclusionsTooltip: 'Переглянути папки/файли, відкинуті під час сканування',
+    scanExclusionsTitle: 'Виключення та діагностика сканування',
+    scanExclusionsDesc: 'Елементи, пропущені під час сканування через активне налаштування «Відсікати глобально ігноровані елементи»:',
+    resyncWithoutPruning: 'Вимкнути відсікання і пересканувати',
+    resyncNeededBanner: 'Фільтри сканування змінено — пересинхронізуйте, щоб завантажити раніше відсічені папки.',
+    scanErrorsTitle: 'Непрочитані / пропущені елементи ({{count}})',
+    ignoreReason: 'Причина ігнорування',
+    ignoredByGitignore: 'Ігноровано за {{file}}:{{line}} ({{rule}})',
+    ignoredByRule: 'Ігноровано правилом: {{rule}}',
+    ignoredReasonGlobalDir: 'Глобальний шлях ({{rule}})',
+    ignoredReasonGlobalExt: 'Глобальне розширення ({{rule}})',
+    ignoredReasonGlobalSize: 'Ліміт розміру ({{rule}})',
+    ignoredReasonCustom: 'Локальне правило ({{rule}})',
+    ignoredReasonLocalExt: 'Локальне розширення ({{rule}})'
   },
   settings: {
     title: 'Розширені налаштування',

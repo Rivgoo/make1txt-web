@@ -1,9 +1,17 @@
 import type { StateCreator } from 'zustand';
 import type { FileStore, DirectorySlice } from '../store.types';
-import type { FileNode, LocalFilters } from '@/core/types/file.types';
-import { requestDirectoryAccess, readDirectoryRecursively, verifyDirectoryPermission } from '@/core/services/FileSystemService';
-import { createIgnoreRegexes, isPathGloballyIgnored } from '@/core/services/IgnoreService';
-import { getFileExtension } from '@/core/utils/stats.utils';
+import type { FileNode, GitignoreScopeMap, LocalFilters } from '@/core/types/file.types';
+import {
+  requestDirectoryAccess,
+  readDirectoryRecursively,
+  verifyDirectoryPermission,
+  type DirectoryScanContext,
+} from '@/core/services/FileSystemService';
+import {
+  getProjectRelativePath,
+  parseGitignoreContent,
+  type ScopeEntry,
+} from '@/core/services/IgnoreService';
 import { buildExtMap, recompileAndRecalculate } from '../helpers/node.helper';
 import { saveGlobalSettings } from '../helpers/settings.helper';
 import { PREDEFINED_OPTIMIZATION_RULES } from '@/core/constants/optimization.constants';
@@ -29,8 +37,12 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
   generatedText: null,
   previewNode: null,
   sessionFileName: null,
-  gitignoreRegexes: [],
-  compiledCustomRegexes: [],
+  gitignoreSources: {},
+  gitignoreScopes: {},
+  compiledCustomMatchers: [],
+  prunedScanEntries: [],
+  scanErrors: [],
+  needsRescanForFilterChanges: false,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
   setGeneratedText: (text) => set({ generatedText: text }),
@@ -54,28 +66,18 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       const hasPermission = await verifyDirectoryPermission(rootHandle);
       if (!hasPermission) throw new Error('NO_PERMISSION');
 
-      let gitRegexes: RegExp[] = [];
-      if (globalSettings.useGitignore) {
-        try {
-          const gitignoreHandle = await rootHandle.getFileHandle('.gitignore');
-          const file = await gitignoreHandle.getFile();
-          gitRegexes = createIgnoreRegexes(await file.text());
-        } catch {
-          // Ігноруємо, якщо .gitignore відсутній
-        }
-      }
+      const scanContext: DirectoryScanContext = {
+        useGitignore: globalSettings.useGitignore,
+        pruneIgnoredOnRead: globalSettings.pruneIgnoredOnRead,
+        ignoredPaths: globalSettings.ignoredPaths,
+        ignoredExtensions: globalSettings.ignoredExtensions,
+        gitignoreSources: {},
+        gitignoreScopes: {},
+        prunedEntries: [],
+        scanErrors: [],
+      };
 
-      const skipPredicate = globalSettings.pruneIgnoredOnRead
-        ? (name: string, relativePath: string, isDirectory: boolean) => {
-            if (isPathGloballyIgnored(relativePath, globalSettings.ignoredPaths)) return true;
-            if (!isDirectory && globalSettings.ignoredExtensions.includes(getFileExtension(name))) return true;
-            if (gitRegexes.some(rx => rx.test(relativePath))) return true;
-            return false;
-          }
-        : undefined;
-
-      // Надійно знаходимо корінь з глибиною 0
-      const existingRoot = nodes.find(n => n.depth === 0) || nodes[0];
+      const existingRoot = nodes.find((n) => n.depth === 0) || nodes[0];
       const rootId = existingRoot ? existingRoot.id : crypto.randomUUID();
       const rootNode: FileNode = {
         id: rootId,
@@ -103,11 +105,13 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         rootHandle,
         undefined,
         undefined,
-        skipPredicate,
+        scanContext,
         { count: 0 },
         rootHandle.name,
         1,
-        rootId
+        rootId,
+        '',
+        [],
       );
 
       const freshlyScannedNodes = [rootNode, ...rawChildren];
@@ -117,49 +121,58 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         newScannedNodes: freshlyScannedNodes,
         globalSettings,
         localFilters: get().localFilters,
-        gitignoreRegexes: gitRegexes,
-        compiledCustomRegexes: get().compiledCustomRegexes
+        gitignoreScopes: scanContext.gitignoreScopes,
       });
 
       get().pruneAndInvalidateTokens(deletedNodeIds, dirtyNodeIds);
 
-      // Обробка активного вікна попереднього перегляду, якщо файл було видалено або змінено
       const currentPreview = get().previewNode;
       if (currentPreview) {
         if (deletedNodeIds.has(currentPreview.id)) {
           set({ previewNode: null });
         } else {
-          const updatedPreview = reconciledNodes.find(n => n.id === currentPreview.id);
+          const updatedPreview = reconciledNodes.find((n) => n.id === currentPreview.id);
           if (updatedPreview) set({ previewNode: updatedPreview });
         }
       }
 
-      const extMap = buildExtMap(reconciledNodes, globalSettings, get().localFilters.extensions);
+      const extMap = buildExtMap(
+        reconciledNodes,
+        globalSettings,
+        get().localFilters.extensions,
+        'browser-fs',
+      );
 
-      const hasCsFiles = reconciledNodes.some(n => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'));
+      const hasCsFiles = reconciledNodes.some(
+        (n) => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'),
+      );
       const currentCsChoice = get().localFilters?.enableCSharpAnalysis ?? true;
       const finalEnableCSharp = hasCsFiles ? currentCsChoice : false;
 
       const existingPaths = new Set(reconciledNodes.map((n) => n.relativePath));
       const prunedOverrides = pruneOrphanedOutputOverrides(
         get().localFilters.outputModeOverrides ?? {},
-        reconciledNodes
+        reconciledNodes,
       );
       const prunedCsOverrides = pruneOrphanedOverrides(
         get().localFilters.csharpCompressionOverrides ?? {},
-        existingPaths
+        existingPaths,
       );
 
       const nextState = {
         ...get(),
         nodes: reconciledNodes,
-        gitignoreRegexes: gitRegexes,
+        gitignoreSources: scanContext.gitignoreSources,
+        gitignoreScopes: scanContext.gitignoreScopes,
+        prunedScanEntries: scanContext.prunedEntries,
+        scanErrors: scanContext.scanErrors,
+        needsRescanForFilterChanges: false,
         localFilters: {
           ...get().localFilters,
           extensions: extMap,
           outputModeOverrides: prunedOverrides,
           csharpCompressionOverrides: prunedCsOverrides,
-          enableCSharpAnalysis: finalEnableCSharp
+          enableCSharpAnalysis: finalEnableCSharp,
         },
         isResyncing: false,
       };
@@ -175,12 +188,16 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
   },
 
   resyncSubtree: async (targetNodeId: string) => {
-    const { nodes, isLoading, isResyncing, globalSettings, cancelTokenization } = get();
+    const { nodes, isLoading, isResyncing, globalSettings, cancelTokenization, sourceMode } = get();
     if (isLoading || isResyncing) throw new Error('ALREADY_LOADING');
 
-    const targetNode = nodes.find(n => n.id === targetNodeId);
+    const targetNode = nodes.find((n) => n.id === targetNodeId);
     if (!targetNode || !targetNode.isDirectory || !targetNode.handle) {
       throw new Error('INVALID_TARGET_NODE');
+    }
+
+    if (targetNode.depth === 0) {
+      return get().resyncWorkspace();
     }
 
     cancelTokenization();
@@ -191,29 +208,62 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       const hasPermission = await verifyDirectoryPermission(dirHandle);
       if (!hasPermission) throw new Error('NO_PERMISSION');
 
-      const skipPredicate = globalSettings.pruneIgnoredOnRead
-        ? (name: string, relativePath: string, isDirectory: boolean) => {
-            if (isPathGloballyIgnored(relativePath, globalSettings.ignoredPaths)) return true;
-            if (!isDirectory && globalSettings.ignoredExtensions.includes(getFileExtension(name))) return true;
-            if (get().gitignoreRegexes.some(rx => rx.test(relativePath))) return true;
-            return false;
-          }
-        : undefined;
+      const rootName = nodes.find((n) => n.depth === 0)?.relativePath ?? null;
+      const targetProjectRel = getProjectRelativePath(targetNode, rootName, sourceMode);
+
+      const existingSources = { ...get().gitignoreSources };
+      const existingScopes: GitignoreScopeMap = { ...get().gitignoreScopes };
+
+      // Collect active ancestor scopes (strictly shallower than targetProjectRel)
+      const ancestorScopeStack: ScopeEntry[] = Object.keys(existingScopes)
+        .filter(
+          (scopeDir) =>
+            scopeDir === '' || targetProjectRel.startsWith(`${scopeDir}/`),
+        )
+        .sort((a, b) => a.length - b.length)
+        .map((scopeDir) => ({ scopeDir, rules: existingScopes[scopeDir] }))
+        .filter((entry) => entry.rules.length > 0);
+
+      // Remove stale .gitignore entries inside target subtree before re-scanning it
+      const subScopePrefix = `${targetProjectRel}/`;
+      for (const key of Object.keys(existingSources)) {
+        if (key === targetProjectRel || key.startsWith(subScopePrefix)) {
+          delete existingSources[key];
+        }
+      }
+      for (const key of Object.keys(existingScopes)) {
+        if (key === targetProjectRel || key.startsWith(subScopePrefix)) {
+          delete existingScopes[key];
+        }
+      }
+
+      const subtreeScanContext: DirectoryScanContext = {
+        useGitignore: globalSettings.useGitignore,
+        pruneIgnoredOnRead: globalSettings.pruneIgnoredOnRead,
+        ignoredPaths: globalSettings.ignoredPaths,
+        ignoredExtensions: globalSettings.ignoredExtensions,
+        gitignoreSources: existingSources,
+        gitignoreScopes: existingScopes,
+        prunedEntries: [],
+        scanErrors: [],
+      };
 
       const rawChildren = await readDirectoryRecursively(
         dirHandle,
         undefined,
         undefined,
-        skipPredicate,
+        subtreeScanContext,
         { count: 0 },
         targetNode.relativePath,
         targetNode.depth + 1,
-        targetNode.id
+        targetNode.id,
+        targetProjectRel,
+        ancestorScopeStack,
       );
 
       const freshlyScannedSubtree: FileNode[] = [
         { ...targetNode, handle: dirHandle },
-        ...rawChildren
+        ...rawChildren,
       ];
 
       const { reconciledNodes, dirtyNodeIds, deletedNodeIds, stats } = reconcileFileTree({
@@ -222,8 +272,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         targetSubtreeRootPath: targetNode.relativePath,
         globalSettings,
         localFilters: get().localFilters,
-        gitignoreRegexes: get().gitignoreRegexes,
-        compiledCustomRegexes: get().compiledCustomRegexes
+        gitignoreScopes: subtreeScanContext.gitignoreScopes,
       });
 
       get().pruneAndInvalidateTokens(deletedNodeIds, dirtyNodeIds);
@@ -233,36 +282,60 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         if (deletedNodeIds.has(currentPreview.id)) {
           set({ previewNode: null });
         } else {
-          const updatedPreview = reconciledNodes.find(n => n.id === currentPreview.id);
+          const updatedPreview = reconciledNodes.find((n) => n.id === currentPreview.id);
           if (updatedPreview) set({ previewNode: updatedPreview });
         }
       }
 
-      const extMap = buildExtMap(reconciledNodes, globalSettings, get().localFilters.extensions);
+      const subtreePathPrefix = `${targetNode.relativePath}/`;
+      const isInSubtreePath = (p: string) =>
+        p === targetNode.relativePath || p.startsWith(subtreePathPrefix);
 
-      const hasCsFiles = reconciledNodes.some(n => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'));
+      const mergedPruned = [
+        ...get().prunedScanEntries.filter((e) => !isInSubtreePath(e.relativePath)),
+        ...subtreeScanContext.prunedEntries,
+      ];
+      const mergedErrors = [
+        ...get().scanErrors.filter((e) => !isInSubtreePath(e.relativePath)),
+        ...subtreeScanContext.scanErrors,
+      ];
+
+      const extMap = buildExtMap(
+        reconciledNodes,
+        globalSettings,
+        get().localFilters.extensions,
+        sourceMode,
+      );
+
+      const hasCsFiles = reconciledNodes.some(
+        (n) => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'),
+      );
       const currentCsChoice = get().localFilters?.enableCSharpAnalysis ?? true;
       const finalEnableCSharp = hasCsFiles ? currentCsChoice : false;
 
       const existingPaths = new Set(reconciledNodes.map((n) => n.relativePath));
       const prunedOverrides = pruneOrphanedOutputOverrides(
         get().localFilters.outputModeOverrides ?? {},
-        reconciledNodes
+        reconciledNodes,
       );
       const prunedCsOverrides = pruneOrphanedOverrides(
         get().localFilters.csharpCompressionOverrides ?? {},
-        existingPaths
+        existingPaths,
       );
 
       const nextState = {
         ...get(),
         nodes: reconciledNodes,
+        gitignoreSources: subtreeScanContext.gitignoreSources,
+        gitignoreScopes: subtreeScanContext.gitignoreScopes,
+        prunedScanEntries: mergedPruned,
+        scanErrors: mergedErrors,
         localFilters: {
           ...get().localFilters,
           extensions: extMap,
           outputModeOverrides: prunedOverrides,
           csharpCompressionOverrides: prunedCsOverrides,
-          enableCSharpAnalysis: finalEnableCSharp
+          enableCSharpAnalysis: finalEnableCSharp,
         },
         isResyncing: false,
       };
@@ -279,13 +352,13 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
   loadFromIdeSync: async (port: string, token: string) => {
     if (get().isLoading) throw new Error('ALREADY_LOADING');
-    
+
     get().cancelTokenization();
-    
-    set({ 
-      isLoading: true, 
-      scannedFilesCount: 0, 
-      previewNode: null, 
+
+    set({
+      isLoading: true,
+      scannedFilesCount: 0,
+      previewNode: null,
       sessionFileName: null,
       baseMetricsMap: {},
       optimizedMetricsMap: {},
@@ -293,15 +366,35 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       needsManualTokenization: false,
       sourceMode: 'ide-sync',
       rootHandle: null,
+      prunedScanEntries: [],
+      scanErrors: [],
+      needsRescanForFilterChanges: false,
     });
 
     try {
       const payload = await IdeSyncService.fetchContext(port, token);
       const { projectName, files } = payload;
-      
+
+      const gitignoreSources: Record<string, string> = {};
+      const gitignoreScopes: GitignoreScopeMap = {};
+
+      for (const file of files) {
+        const normPath = file.path.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (normPath === '.gitignore' || normPath.endsWith('/.gitignore')) {
+          const scopeDir =
+            normPath === '.gitignore' ? '' : normPath.slice(0, -'/.gitignore'.length);
+          gitignoreSources[scopeDir] = file.content;
+          gitignoreScopes[scopeDir] = parseGitignoreContent(
+            file.content,
+            scopeDir,
+            normPath,
+          );
+        }
+      }
+
       const rawNodes: FileNode[] = [];
       const dirMap = new Map<string, FileNode>();
-      
+
       const rootId = crypto.randomUUID();
       const rootNode: FileNode = {
         id: rootId,
@@ -324,21 +417,22 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         csharpCompressionSource: 'default',
         csharpCompressionAnchorPath: null,
       };
-      
+
       rawNodes.push(rootNode);
       dirMap.set('', rootNode);
 
       files.forEach((file) => {
-        const parts = file.path.split('/');
+        const normPath = file.path.replace(/\\/g, '/').replace(/^\/+/, '');
+        const parts = normPath.split('/');
         const fileName = parts.pop()!;
-        
+
         let currentPath = '';
         let parentId: string = rootId;
         let depth = 1;
 
         for (const part of parts) {
           currentPath = currentPath ? `${currentPath}/${part}` : part;
-          
+
           if (!dirMap.has(currentPath)) {
             const dirNode: FileNode = {
               id: crypto.randomUUID(),
@@ -371,7 +465,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         rawNodes.push({
           id: crypto.randomUUID(),
           name: fileName,
-          relativePath: file.path,
+          relativePath: normPath,
           isDirectory: false,
           sizeBytes: file.size,
           handle: null,
@@ -395,30 +489,32 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       set({ scannedFilesCount: rawNodes.length });
 
       const activeGlobalSettings = get().globalSettings;
-      const extMap = buildExtMap(rawNodes, activeGlobalSettings, {});
-      
-      const hasCsFiles = rawNodes.some(n => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'));
+      const extMap = buildExtMap(rawNodes, activeGlobalSettings, {}, 'ide-sync');
+
+      const hasCsFiles = rawNodes.some(
+        (n) => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'),
+      );
       const currentChoice = get().localFilters?.enableCSharpAnalysis ?? true;
       const finalEnableCSharp = hasCsFiles ? currentChoice : false;
 
-      const initialState = { 
+      const initialState = {
         ...get(),
         syncProjectName: projectName || 'project',
-        gitignoreRegexes: [],
+        gitignoreSources,
+        gitignoreScopes,
         isRestoredFromProfile: false,
         localFilters: {
           ...get().localFilters,
           extensions: extMap,
-          enableCSharpAnalysis: finalEnableCSharp
+          enableCSharpAnalysis: finalEnableCSharp,
         },
         nodes: rawNodes,
         isLoading: false,
-        activeTab: 'tree' as const
+        activeTab: 'tree' as const,
       };
 
       set({ ...initialState, ...recompileAndRecalculate(initialState) });
       get().evaluateTokenization();
-
     } catch (error) {
       set({ isLoading: false, scannedFilesCount: 0, sourceMode: 'browser-fs' });
       throw error;
@@ -433,14 +529,14 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
   loadDirectoryFromHandle: async (handle, applyProfile, isRestored = false) => {
     if (get().isLoading) throw new Error('ALREADY_LOADING');
-    
+
     get().cancelTokenization();
     const controller = new AbortController();
-    
-    set({ 
-      isLoading: true, 
-      scannedFilesCount: 0, 
-      previewNode: null, 
+
+    set({
+      isLoading: true,
+      scannedFilesCount: 0,
+      previewNode: null,
       sessionFileName: null,
       abortController: controller,
       baseMetricsMap: {},
@@ -448,9 +544,12 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       appliedOptimizationHash: 'none',
       needsManualTokenization: false,
       sourceMode: 'browser-fs',
-      syncProjectName: null
+      syncProjectName: null,
+      prunedScanEntries: [],
+      scanErrors: [],
+      needsRescanForFilterChanges: false,
     });
-    
+
     try {
       const hasPermission = await verifyDirectoryPermission(handle);
       if (!hasPermission) throw new Error('NO_PERMISSION');
@@ -462,25 +561,16 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         saveGlobalSettings(activeGlobalSettings);
       }
 
-      let gitRegexes: RegExp[] = [];
-      if (activeGlobalSettings.useGitignore) {
-        try {
-          const gitignoreHandle = await handle.getFileHandle('.gitignore');
-          const file = await gitignoreHandle.getFile();
-          gitRegexes = createIgnoreRegexes(await file.text());
-        } catch {
-          // Ігноруємо, якщо .gitignore відсутній
-        }
-      }
-
-      const skipPredicate = activeGlobalSettings.pruneIgnoredOnRead
-        ? (name: string, relativePath: string, isDirectory: boolean) => {
-            if (isPathGloballyIgnored(relativePath, activeGlobalSettings.ignoredPaths)) return true;
-            if (!isDirectory && activeGlobalSettings.ignoredExtensions.includes(getFileExtension(name))) return true;
-            if (gitRegexes.some(rx => rx.test(relativePath))) return true;
-            return false;
-          }
-        : undefined;
+      const scanContext: DirectoryScanContext = {
+        useGitignore: activeGlobalSettings.useGitignore,
+        pruneIgnoredOnRead: activeGlobalSettings.pruneIgnoredOnRead,
+        ignoredPaths: activeGlobalSettings.ignoredPaths,
+        ignoredExtensions: activeGlobalSettings.ignoredExtensions,
+        gitignoreSources: {},
+        gitignoreScopes: {},
+        prunedEntries: [],
+        scanErrors: [],
+      };
 
       const rootId = crypto.randomUUID();
       const rootNode: FileNode = {
@@ -506,26 +596,30 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       };
 
       const rawChildren = await readDirectoryRecursively(
-        handle, 
+        handle,
         (count) => set({ scannedFilesCount: count }),
         controller.signal,
-        skipPredicate,
+        scanContext,
         { count: 0 },
         handle.name,
         1,
-        rootId
+        rootId,
+        '',
+        [],
       );
 
       const rawNodes = [rootNode, ...rawChildren];
-      const extMap = buildExtMap(rawNodes, activeGlobalSettings, {});
-      
-      const hasCsFiles = rawNodes.some(n => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'));
+      const extMap = buildExtMap(rawNodes, activeGlobalSettings, {}, 'browser-fs');
+
+      const hasCsFiles = rawNodes.some(
+        (n) => !n.isDirectory && n.name.toLowerCase().endsWith('.cs'),
+      );
 
       let localFiltersToApply: Partial<LocalFilters> = {};
       if (applyProfile) {
         const savedFilters = applyProfile.localFilters;
 
-        Object.keys(extMap).forEach(ext => {
+        Object.keys(extMap).forEach((ext) => {
           extMap[ext].isActive = !savedFilters.hiddenExtensions.includes(ext);
         });
 
@@ -552,18 +646,25 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       }
 
       const currentChoice = get().localFilters?.enableCSharpAnalysis ?? true;
-      const finalEnableCSharp = hasCsFiles ? (localFiltersToApply.enableCSharpAnalysis ?? currentChoice) : false;
+      const finalEnableCSharp = hasCsFiles
+        ? (localFiltersToApply.enableCSharpAnalysis ?? currentChoice)
+        : false;
 
       const resolvedOptEnabled = localFiltersToApply.isOptimizationEnabled ?? false;
-      const resolvedOptRules = localFiltersToApply.optimizationRules ?? PREDEFINED_OPTIMIZATION_RULES;
+      const resolvedOptRules =
+        localFiltersToApply.optimizationRules ?? PREDEFINED_OPTIMIZATION_RULES;
       const initialAppliedHash = resolvedOptEnabled
         ? computeOptimizationHash(true, resolvedOptRules)
         : 'none';
 
-      const initialState = { 
+      const initialState = {
         ...get(),
         rootHandle: handle,
-        gitignoreRegexes: gitRegexes,
+        gitignoreSources: scanContext.gitignoreSources,
+        gitignoreScopes: scanContext.gitignoreScopes,
+        prunedScanEntries: scanContext.prunedEntries,
+        scanErrors: scanContext.scanErrors,
+        needsRescanForFilterChanges: false,
         isRestoredFromProfile: isRestored,
         appliedOptimizationHash: initialAppliedHash,
         appliedOptimizationRules: resolvedOptEnabled ? resolvedOptRules : [],
@@ -581,24 +682,28 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
           optimizationRules: resolvedOptRules,
           enableCSharpAnalysis: finalEnableCSharp,
           isCSharpCompressionEnabled: localFiltersToApply.isCSharpCompressionEnabled ?? false,
-          defaultCSharpCompressionLevel: localFiltersToApply.defaultCSharpCompressionLevel ?? 'compact',
+          defaultCSharpCompressionLevel:
+            localFiltersToApply.defaultCSharpCompressionLevel ?? 'compact',
           csharpCompressionOverrides: localFiltersToApply.csharpCompressionOverrides ?? {},
           csharpCompressionOptions:
-            localFiltersToApply.csharpCompressionOptions ?? { ...DEFAULT_CSHARP_COMPRESSION_OPTIONS },
+            localFiltersToApply.csharpCompressionOptions ?? {
+              ...DEFAULT_CSHARP_COMPRESSION_OPTIONS,
+            },
         },
         nodes: rawNodes,
         isLoading: false,
         abortController: null,
-        activeTab: 'tree' as const
+        activeTab: 'tree' as const,
       };
 
       set({ ...initialState, ...recompileAndRecalculate(initialState) });
       get().evaluateTokenization();
-
     } catch (error) {
       set({ isLoading: false, scannedFilesCount: 0, abortController: null });
-      if (error instanceof Error && error.message === 'Scanning cancelled') throw new Error('CANCELLED');
+      if (error instanceof Error && error.message === 'Scanning cancelled') {
+        throw new Error('CANCELLED');
+      }
       throw error;
     }
-  }
+  },
 });

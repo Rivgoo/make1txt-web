@@ -13,6 +13,53 @@ export interface FileSystemHandle {
 export type OutputMode = 'full' | 'structure-only';
 export type OutputModeSource = 'default' | 'direct' | 'inherited';
 
+export interface CompiledGitignoreRule {
+  rawLine: string;
+  rawPattern: string;
+  sourceFile: string;
+  lineNumber: number;
+  scopeDir: string;
+  isNegated: boolean;
+  isDirOnly: boolean;
+  isAnchored: boolean;
+  matcher: RegExp;
+}
+
+export type GitignoreScopeMap = Record<string, CompiledGitignoreRule[]>;
+
+export interface GitignoreMatchResult {
+  ignored: boolean;
+  matchedRule?: CompiledGitignoreRule;
+}
+
+export type IgnoreReason =
+  | 'global-dir'
+  | 'global-ext'
+  | 'global-size'
+  | 'gitignore'
+  | 'custom-pattern'
+  | 'local-ext'
+  | 'inherited';
+
+export interface IgnoreInfo {
+  reason: IgnoreReason;
+  rule: string;
+  sourceFile?: string;
+  lineNumber?: number;
+}
+
+export interface PrunedScanEntry {
+  relativePath: string;
+  name: string;
+  isDirectory: boolean;
+  ignoreInfo: IgnoreInfo;
+}
+
+export interface ScanErrorEntry {
+  relativePath: string;
+  message: string;
+}
+
 export interface FileNode {
   id: string;
   name: string;
@@ -27,6 +74,7 @@ export interface FileNode {
   isIgnored: boolean;
   isGloballyIgnored: boolean;
   isLocallyIgnored: boolean;
+  ignoreInfo?: IgnoreInfo;
   isExpanded: boolean;
   outputMode: OutputMode;
   outputModeSource: OutputModeSource;
@@ -96,6 +144,7 @@ export interface CustomPattern {
   id: string;
   pattern: string;
   isActive: boolean;
+  matchType?: 'glob' | 'exact';
 }
 
 export interface ExtensionStat {
@@ -164,8 +213,7 @@ export interface ReconcileOptions {
   targetSubtreeRootPath?: string;
   globalSettings: GlobalSettings;
   localFilters: LocalFilters;
-  gitignoreRegexes: RegExp[];
-  compiledCustomRegexes: RegExp[];
+  gitignoreScopes?: GitignoreScopeMap;
 }
 
 export interface ReconciledTreeOutput {

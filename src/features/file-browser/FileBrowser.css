@@ -129,7 +129,7 @@
   max-height: 500px;
   opacity: 1;
   margin-top: var(--spacing-sm);
-  overflow: visible; 
+  overflow: visible;
 }
 
 .search-input-wrapper {
@@ -317,26 +317,26 @@
     padding: var(--spacing-sm);
     gap: var(--spacing-sm);
   }
-  
+
   .browser-tabs {
     width: 100%;
     justify-content: flex-start;
     overflow-x: auto;
   }
-  
+
   .browser-tab {
     padding: var(--spacing-xs) var(--spacing-md);
     white-space: nowrap;
   }
-  
+
   .browser-title {
     font-size: 1.1rem;
   }
-  
+
   .browser-header-tools .btn {
     padding: 6px;
   }
-  
+
   .sort-controls-wrapper {
     grid-template-columns: 1fr;
   }
@@ -653,4 +653,112 @@
   color: var(--success);
   font-weight: 600;
   font-family: monospace;
+}
+
+/* Scan Exclusions & Diagnostics Panel */
+.exclusions-toolbar-btn {
+  position: relative;
+}
+
+.exclusions-toolbar-btn.has-warning {
+  border-color: rgba(245, 158, 11, 0.5);
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.exclusions-toolbar-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background-color: var(--warning);
+  color: #141414;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.exclusions-panel-wrapper {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.exclusions-panel-wrapper .structure-panel-title {
+  color: var(--warning);
+}
+
+.exclusions-resync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background-color: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: var(--warning);
+  font-size: 0.78rem;
+}
+
+.exclusions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.exclusions-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-root);
+  border: 1px solid var(--border-color);
+  font-size: 0.75rem;
+}
+
+.exclusions-row-path {
+  flex: 1;
+  color: var(--text-primary);
+  font-family: monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.exclusions-row-badge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: monospace;
+  flex-shrink: 0;
+}
+
+.exclusions-row-badge.reason-gitignore {
+  background-color: rgba(245, 158, 11, 0.16);
+  color: var(--warning);
+}
+
+.exclusions-row-badge.reason-global-dir {
+  background-color: rgba(156, 163, 175, 0.14);
+  color: var(--text-secondary);
+}
+
+.exclusions-row-badge.reason-error {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: var(--danger);
+}
+
+.exclusions-row-rule {
+  color: var(--text-muted);
+  font-family: monospace;
+  font-size: 0.72rem;
+  white-space: nowrap;
 }

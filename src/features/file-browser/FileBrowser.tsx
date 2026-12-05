@@ -1,12 +1,12 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { 
-  IconFolderOpen, IconLoader2, IconSearch, IconFileOff, 
-  IconListTree, IconCode, IconChecks, IconSquareX, IconFiles, 
-  IconSquareRoundedX, IconArrowsSort, IconAbc, IconWeight, 
-  IconCpu, IconBan, IconSortAscendingLetters, IconSortDescendingLetters, 
+import {
+  IconFolderOpen, IconLoader2, IconSearch, IconFileOff,
+  IconListTree, IconCode, IconChecks, IconSquareX, IconFiles,
+  IconSquareRoundedX, IconArrowsSort, IconAbc, IconWeight,
+  IconCpu, IconBan, IconSortAscendingLetters, IconSortDescendingLetters,
   IconCodeAsterix, IconFilter, IconFolders, IconBrandGithub, IconRefresh,
-  IconBinaryTree, IconX, IconClick, IconBrush
+  IconBinaryTree, IconX, IconClick, IconBrush, IconEyeOff, IconAlertTriangle
 } from '@tabler/icons-react';
 import { Button } from '@/shared/ui/Button/Button';
 import { VirtualList } from '@/shared/ui/VirtualList/VirtualList';
@@ -40,7 +40,7 @@ interface ContextMenuState {
 
 export function FileBrowser() {
   const { t } = useTranslation();
-  
+
   const [searchTerm, setSearchTerm] = useState('');
   const [isSearchVisible, setIsSearchVisible] = useState(false);
   const [isSortVisible, setIsSortVisible] = useState(false);
@@ -48,40 +48,49 @@ export function FileBrowser() {
   const [isClickToMarkMode, setIsClickToMarkMode] = useState(false);
   const [isCSharpPanelVisible, setIsCSharpPanelVisible] = useState(false);
   const [isCSharpPaintMode, setIsCSharpPaintMode] = useState(false);
+  const [isExclusionsPanelVisible, setIsExclusionsPanelVisible] = useState(false);
   const [paintBrushLevel, setPaintBrushLevel] = useState<CSharpCompressionLevel>('skeleton');
-  
+
   const [sortBy, setSortBy] = useState<'none' | 'name' | 'size' | 'tokens'>('tokens');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   const [sortFolders, setSortFolders] = useState(true);
   const [sortRegex, setSortRegex] = useState('');
 
-  const [contextMenu, setContextMenu] = useState<ContextMenuState>({ isOpen: false, x: 0, y: 0, node: null });
-  
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>({
+    isOpen: false,
+    x: 0,
+    y: 0,
+    node: null,
+  });
+
   const [previewHeight, setPreviewHeight] = useState(400);
   const [isResizingPreview, setIsResizingPreview] = useState(false);
   const resizeState = useRef({ startY: 0, startHeight: 0 });
   const isResizingRef = useRef(false);
 
-  const { 
-    nodes, isLoading, isResyncing, scannedFilesCount, loadDirectory, resyncWorkspace, cancelDirectoryLoad, toggleExpand, toggleSelection, 
-    activeTab, setActiveTab, generatedText, selectAll, deselectAll, previewNode, setPreviewNode, localFilters,
-    baseMetricsMap, optimizedMetricsMap, appliedOptimizationHash, appliedOptimizationRules,
-    toggleNodeOutputMode, clearNodeOutputModeOverride, clearAllOutputModeOverrides,
-    setNodeCSharpCompressionLevel, clearNodeCSharpCompressionOverride, clearAllCSharpCompressionOverrides,
-    getStats
+  const {
+    nodes, isLoading, isResyncing, scannedFilesCount, loadDirectory, resyncWorkspace,
+    cancelDirectoryLoad, toggleExpand, toggleSelection, activeTab, setActiveTab,
+    generatedText, selectAll, deselectAll, previewNode, setPreviewNode, localFilters,
+    globalSettings, updateGlobalSettings, prunedScanEntries, scanErrors,
+    needsRescanForFilterChanges, baseMetricsMap, optimizedMetricsMap,
+    appliedOptimizationHash, appliedOptimizationRules, toggleNodeOutputMode,
+    clearNodeOutputModeOverride, clearAllOutputModeOverrides,
+    setNodeCSharpCompressionLevel, clearNodeCSharpCompressionOverride,
+    clearAllCSharpCompressionOverrides, getStats
   } = useFileStore();
-  
+
   const { showToast } = useToast();
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!isResizingRef.current) return;
-      
+
       const deltaY = resizeState.current.startY - e.clientY;
       let newHeight = resizeState.current.startHeight + deltaY;
-      
+
       if (newHeight < 60) newHeight = 60;
-      
+
       setPreviewHeight(newHeight);
     };
 
@@ -89,11 +98,11 @@ export function FileBrowser() {
       if (isResizingRef.current) {
         isResizingRef.current = false;
         setIsResizingPreview(false);
-        
+
         setPreviewHeight((prev) => {
           if (prev <= 60) {
             setPreviewNode(null);
-            return 400; 
+            return 400;
           }
           return prev;
         });
@@ -148,7 +157,7 @@ export function FileBrowser() {
             added: stats.addedCount,
             updated: stats.updatedCount,
             deleted: stats.deletedCount,
-          })
+          }),
         );
       } else {
         showToast('info', t('common.info'), t('browser.resyncNoChanges'));
@@ -168,55 +177,51 @@ export function FileBrowser() {
     }
   };
 
+  const handleResyncWithoutPruning = async () => {
+    updateGlobalSettings({ pruneIgnoredOnRead: false });
+    setIsExclusionsPanelVisible(false);
+    await handleResyncWorkspace();
+  };
+
+  const closeAllPanels = () => {
+    setIsSearchVisible(false);
+    setIsSortVisible(false);
+    setIsStructurePanelVisible(false);
+    setIsClickToMarkMode(false);
+    setIsCSharpPanelVisible(false);
+    setIsCSharpPaintMode(false);
+    setIsExclusionsPanelVisible(false);
+  };
+
   const toggleSearch = () => {
-    setIsSearchVisible(!isSearchVisible);
-    if (isSortVisible) setIsSortVisible(false);
-    if (isStructurePanelVisible) {
-      setIsStructurePanelVisible(false);
-      setIsClickToMarkMode(false);
-    }
-    if (isCSharpPanelVisible) {
-      setIsCSharpPanelVisible(false);
-      setIsCSharpPaintMode(false);
-    }
-    if (isSearchVisible) setSearchTerm('');
+    const next = !isSearchVisible;
+    closeAllPanels();
+    setIsSearchVisible(next);
+    if (!next) setSearchTerm('');
   };
 
   const toggleSort = () => {
-    setIsSortVisible(!isSortVisible);
-    if (isSearchVisible) setIsSearchVisible(false);
-    if (isStructurePanelVisible) {
-      setIsStructurePanelVisible(false);
-      setIsClickToMarkMode(false);
-    }
-    if (isCSharpPanelVisible) {
-      setIsCSharpPanelVisible(false);
-      setIsCSharpPaintMode(false);
-    }
+    const next = !isSortVisible;
+    closeAllPanels();
+    setIsSortVisible(next);
   };
 
   const toggleStructurePanel = () => {
     const next = !isStructurePanelVisible;
+    closeAllPanels();
     setIsStructurePanelVisible(next);
-    if (!next) setIsClickToMarkMode(false);
-    if (isSearchVisible) setIsSearchVisible(false);
-    if (isSortVisible) setIsSortVisible(false);
-    if (isCSharpPanelVisible) {
-      setIsCSharpPanelVisible(false);
-      setIsCSharpPaintMode(false);
-    }
   };
 
   const toggleCSharpPanel = () => {
     const next = !isCSharpPanelVisible;
+    closeAllPanels();
     setIsCSharpPanelVisible(next);
-    if (!next) setIsCSharpPaintMode(false);
-    if (isSearchVisible) setIsSearchVisible(false);
-    if (isSortVisible) setIsSortVisible(false);
-    if (isStructurePanelVisible) {
-      setIsStructurePanelVisible(false);
-      setIsClickToMarkMode(false);
-    }
+  };
+
+  const toggleExclusionsPanel = () => {
+    const next = !isExclusionsPanelVisible;
+    closeAllPanels();
+    setIsExclusionsPanelVisible(next);
   };
 
   useEffect(() => {
@@ -275,7 +280,7 @@ export function FileBrowser() {
   };
 
   const closeContextMenu = () => {
-    setContextMenu(prev => ({ ...prev, isOpen: false }));
+    setContextMenu((prev) => ({ ...prev, isOpen: false }));
   };
 
   const folderStats = useMemo(() => {
@@ -334,7 +339,7 @@ export function FileBrowser() {
         appliedOptimizationRules,
         isCSharpEnabled,
         node.csharpCompressionLevel,
-        csOptions
+        csOptions,
       );
       const optEntry = optimizedMetricsMap[node.id];
       const hasValidOpt =
@@ -362,7 +367,11 @@ export function FileBrowser() {
             s.total += 1;
             if (isCs) {
               s.csharpTotal += 1;
-              if (isCSharpEnabled && node.outputMode === 'full' && node.csharpCompressionLevel !== 'none') {
+              if (
+                isCSharpEnabled &&
+                node.outputMode === 'full' &&
+                node.csharpCompressionLevel !== 'none'
+              ) {
                 s.csharpCompressedCount += 1;
               }
             }
@@ -406,7 +415,7 @@ export function FileBrowser() {
   ]);
 
   const sortedAndFilteredNodes = useMemo(() => {
-    const baseFiltered = nodes.filter(n => {
+    const baseFiltered = nodes.filter((n) => {
       if (n.isGloballyIgnored && !localFilters?.showGloballyIgnored) return false;
       if (n.isLocallyIgnored && !localFilters?.showLocallyIgnored) return false;
       return true;
@@ -432,7 +441,7 @@ export function FileBrowser() {
           }
         }
       }
-      finalNodes = baseFiltered.filter(node => matchedNodes.has(node.id));
+      finalNodes = baseFiltered.filter((node) => matchedNodes.has(node.id));
     }
 
     if (!localFilters?.showEmptyFolders) {
@@ -446,7 +455,7 @@ export function FileBrowser() {
           }
         }
       }
-      finalNodes = finalNodes.filter(n => !n.isDirectory || dirHasFiles.has(n.id));
+      finalNodes = finalNodes.filter((n) => !n.isDirectory || dirHasFiles.has(n.id));
     }
 
     const childrenMap = new Map<string | null, FileNode[]>();
@@ -458,8 +467,8 @@ export function FileBrowser() {
 
     let validRegex: RegExp | null = null;
     if (sortRegex.trim()) {
-      try { 
-        validRegex = new RegExp(sortRegex.trim(), 'i'); 
+      try {
+        validRegex = new RegExp(sortRegex.trim(), 'i');
       } catch {
         validRegex = null;
       }
@@ -540,13 +549,26 @@ export function FileBrowser() {
 
     traverse(null);
     return result;
-
-  }, [nodes, searchTerm, localFilters?.showGloballyIgnored, localFilters?.showLocallyIgnored, localFilters?.showEmptyFolders, sortBy, sortDir, sortFolders, sortRegex, folderStats, baseMetricsMap]);
+  }, [
+    nodes,
+    searchTerm,
+    localFilters?.showGloballyIgnored,
+    localFilters?.showLocallyIgnored,
+    localFilters?.showEmptyFolders,
+    sortBy,
+    sortDir,
+    sortFolders,
+    sortRegex,
+    folderStats,
+    baseMetricsMap,
+  ]);
 
   const outputModeOverrides = localFilters?.outputModeOverrides ?? {};
   const overrideEntries = Object.entries(outputModeOverrides);
   const overrideCount = overrideEntries.length;
   const globalStats = getStats();
+  const exclusionsCount = prunedScanEntries.length + scanErrors.length;
+  const hasGitignorePruned = prunedScanEntries.some((e) => e.ignoreInfo.reason === 'gitignore');
 
   const sortByOptions: SelectOption[] = [
     { value: 'none', label: t('browser.sortNone'), icon: <IconBan size={16} /> },
@@ -562,13 +584,12 @@ export function FileBrowser() {
 
   return (
     <section className="panel-left" style={{ position: 'relative' }}>
-      
       <div className="browser-top-bar">
         <a href="/" className="brand-link">
           <img src="/logo.png" alt="make1txt logo" className="brand-logo" />
           <span>make1txt</span>
         </a>
-        
+
         <div className="browser-tabs">
           <button
             className={`browser-tab ${activeTab === 'tree' ? 'active' : ''}`}
@@ -584,12 +605,12 @@ export function FileBrowser() {
             <IconCode size={18} /> {t('browser.tabResult')}
           </button>
         </div>
-        
+
         <div className="browser-top-spacer">
-          <a 
-            href="https://github.com/Rivgoo/make1txt" 
-            target="_blank" 
-            rel="noreferrer" 
+          <a
+            href="https://github.com/Rivgoo/make1txt"
+            target="_blank"
+            rel="noreferrer"
             className="github-link"
             data-tooltip="GitHub"
             data-tooltip-pos="left"
@@ -615,10 +636,10 @@ export function FileBrowser() {
           <header className="panel-header" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h2 className="browser-title">
-                <IconFiles size={24} className="browser-title-icon" /> 
+                <IconFiles size={24} className="browser-title-icon" />
                 {t('browser.files')}
               </h2>
-              
+
               {nodes.length > 0 && (
                 <div className="browser-header-tools">
                   <Button variant="secondary" onClick={toggleSort} data-tooltip={t('browser.sorting')} data-tooltip-pos="bottom">
@@ -670,6 +691,27 @@ export function FileBrowser() {
                       </Button>
                     );
                   })()}
+                  {(exclusionsCount > 0 || needsRescanForFilterChanges) && (
+                    <Button
+                      variant="secondary"
+                      onClick={toggleExclusionsPanel}
+                      data-tooltip={t('browser.scanExclusionsTooltip')}
+                      data-tooltip-pos="bottom"
+                      className={`exclusions-toolbar-btn ${hasGitignorePruned || scanErrors.length > 0 || needsRescanForFilterChanges ? 'has-warning' : ''}`}
+                    >
+                      <IconEyeOff
+                        size={18}
+                        color={
+                          isExclusionsPanelVisible || hasGitignorePruned || needsRescanForFilterChanges
+                            ? 'var(--warning)'
+                            : 'var(--text-primary)'
+                        }
+                      />
+                      {exclusionsCount > 0 && (
+                        <span className="exclusions-toolbar-badge">{exclusionsCount}</span>
+                      )}
+                    </Button>
+                  )}
                   <Button variant="secondary" onClick={selectAll} data-tooltip={t('browser.selectAll')} data-tooltip-pos="bottom">
                     <IconChecks size={18} />
                   </Button>
@@ -679,17 +721,17 @@ export function FileBrowser() {
 
                   <div className="browser-tools-divider" />
 
-                  <Button 
-                    variant="secondary" 
-                    onClick={handleResyncWorkspace} 
-                    disabled={isLoading || isResyncing} 
-                    data-tooltip={t('browser.resyncWorkspaceTooltip')} 
+                  <Button
+                    variant="secondary"
+                    onClick={handleResyncWorkspace}
+                    disabled={isLoading || isResyncing}
+                    data-tooltip={t('browser.resyncWorkspaceTooltip')}
                     data-tooltip-pos="bottom"
                   >
-                    <IconRefresh 
-                      size={18} 
-                      className={isResyncing ? 'spin' : ''} 
-                      color={isResyncing ? 'var(--accent-primary)' : 'var(--text-primary)'} 
+                    <IconRefresh
+                      size={18}
+                      className={isResyncing ? 'spin' : ''}
+                      color={isResyncing ? 'var(--accent-primary)' : 'var(--text-primary)'}
                     />
                   </Button>
 
@@ -699,8 +741,86 @@ export function FileBrowser() {
                 </div>
               )}
             </div>
-            
-            <div className={`tools-panel-slide ${(isSearchVisible || isSortVisible || isStructurePanelVisible || isCSharpPanelVisible) && nodes.length > 0 ? 'visible' : ''}`}>
+
+            {needsRescanForFilterChanges && nodes.length > 0 && (
+              <div className="exclusions-resync-banner" style={{ marginTop: 'var(--spacing-xs)' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <IconAlertTriangle size={15} />
+                  {t('browser.resyncNeededBanner')}
+                </span>
+                <Button
+                  variant="secondary"
+                  onClick={handleResyncWorkspace}
+                  disabled={isResyncing}
+                  style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                >
+                  <IconRefresh size={14} /> {t('browser.resyncWorkspace')}
+                </Button>
+              </div>
+            )}
+
+            <div className={`tools-panel-slide ${(isSearchVisible || isSortVisible || isStructurePanelVisible || isCSharpPanelVisible || isExclusionsPanelVisible) && nodes.length > 0 ? 'visible' : ''}`}>
+              {isExclusionsPanelVisible && (
+                <div className="structure-panel-wrapper exclusions-panel-wrapper">
+                  <div className="structure-panel-header">
+                    <div className="structure-panel-title">
+                      <IconEyeOff size={16} color="var(--warning)" />
+                      <span>{t('browser.scanExclusionsTitle')}</span>
+                    </div>
+                    {globalSettings.pruneIgnoredOnRead && (
+                      <Button
+                        variant="secondary"
+                        onClick={handleResyncWithoutPruning}
+                        disabled={isResyncing}
+                        style={{ padding: '2px 8px', fontSize: '0.75rem' }}
+                      >
+                        <IconRefresh size={14} /> {t('browser.resyncWithoutPruning')}
+                      </Button>
+                    )}
+                  </div>
+                  <p className="structure-panel-desc">{t('browser.scanExclusionsDesc')}</p>
+
+                  {prunedScanEntries.length > 0 && (
+                    <div className="exclusions-list">
+                      {prunedScanEntries.map((entry, idx) => (
+                        <div key={`${entry.relativePath}-${idx}`} className="exclusions-row">
+                          <span className={`exclusions-row-badge reason-${entry.ignoreInfo.reason}`}>
+                            {entry.ignoreInfo.reason}
+                          </span>
+                          <span className="exclusions-row-path" title={entry.relativePath}>
+                            {entry.relativePath}{entry.isDirectory ? '/' : ''}
+                          </span>
+                          <span className="exclusions-row-rule">
+                            {entry.ignoreInfo.sourceFile
+                              ? `${entry.ignoreInfo.sourceFile}:${entry.ignoreInfo.lineNumber} (${entry.ignoreInfo.rule})`
+                              : entry.ignoreInfo.rule}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {scanErrors.length > 0 && (
+                    <>
+                      <p className="structure-panel-desc" style={{ color: 'var(--danger)', fontWeight: 600 }}>
+                        {t('browser.scanErrorsTitle', { count: scanErrors.length })}
+                      </p>
+                      <div className="exclusions-list">
+                        {scanErrors.map((err, idx) => (
+                          <div key={`${err.relativePath}-${idx}`} className="exclusions-row">
+                            <span className="exclusions-row-badge reason-error">error</span>
+                            <span className="exclusions-row-path" title={err.relativePath}>
+                              {err.relativePath}
+                            </span>
+                            <span className="exclusions-row-rule">{err.message}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               {isCSharpPanelVisible && (() => {
                 const csEntries = Object.entries(localFilters?.csharpCompressionOverrides ?? {});
                 const csCount = csEntries.length;
@@ -791,6 +911,7 @@ export function FileBrowser() {
                   </div>
                 );
               })()}
+
               {isStructurePanelVisible && (
                 <div className="structure-panel-wrapper">
                   <div className="structure-panel-header">
@@ -864,44 +985,46 @@ export function FileBrowser() {
                   </div>
                 </div>
               )}
+
               {isSearchVisible && (
                 <div className="search-input-wrapper">
                   <IconSearch size={16} className="search-input-icon" color="var(--text-primary)" />
-                  <input 
-                    className="search-input" 
+                  <input
+                    className="search-input"
                     placeholder={t('browser.searchPlaceholder')}
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                   />
                 </div>
               )}
+
               {isSortVisible && (
                 <div className="sort-controls-wrapper">
                   <div className="sort-control-group">
                     <label><IconFilter size={14} /> {t('browser.sortBy')}</label>
-                    <Select 
-                      options={sortByOptions} 
-                      value={sortBy} 
-                      onChange={(v) => setSortBy(v as 'none' | 'name' | 'size' | 'tokens')} 
+                    <Select
+                      options={sortByOptions}
+                      value={sortBy}
+                      onChange={(v) => setSortBy(v as 'none' | 'name' | 'size' | 'tokens')}
                     />
                   </div>
                   <div className="sort-control-group">
                     <label><IconArrowsSort size={14} /> {t('browser.sortDir')}</label>
-                    <Select 
-                      options={sortDirOptions} 
-                      value={sortDir} 
-                      onChange={(v) => setSortDir(v as 'asc' | 'desc')} 
+                    <Select
+                      options={sortDirOptions}
+                      value={sortDir}
+                      onChange={(v) => setSortDir(v as 'asc' | 'desc')}
                     />
                   </div>
                   <div className="sort-control-group">
                     <label><IconCodeAsterix size={14} /> {t('browser.sortRegex')}</label>
                     <div className="sort-regex-wrapper">
                       <IconCodeAsterix size={16} className="sort-regex-icon" />
-                      <input 
-                        className="search-input" 
+                      <input
+                        className="search-input"
                         placeholder="^src/.*"
-                        value={sortRegex} 
-                        onChange={e => setSortRegex(e.target.value)} 
+                        value={sortRegex}
+                        onChange={(e) => setSortRegex(e.target.value)}
                       />
                     </div>
                   </div>
@@ -909,10 +1032,10 @@ export function FileBrowser() {
                     <label className={`sort-checkbox-card ${sortFolders ? 'is-active' : ''}`}>
                       <IconFolders size={18} className="sort-checkbox-icon" />
                       <span className="sort-checkbox-label">{t('browser.sortFolders')}</span>
-                      <input 
-                        type="checkbox" 
-                        checked={sortFolders} 
-                        onChange={e => setSortFolders(e.target.checked)} 
+                      <input
+                        type="checkbox"
+                        checked={sortFolders}
+                        onChange={(e) => setSortFolders(e.target.checked)}
                         className="sort-checkbox-input"
                       />
                     </label>
@@ -921,7 +1044,7 @@ export function FileBrowser() {
               )}
             </div>
           </header>
-          
+
           <main className="panel-content" style={{ padding: 0 }}>
             {nodes.length === 0 && !isLoading && (
               <div className="empty-state">
@@ -941,7 +1064,7 @@ export function FileBrowser() {
                 <p>{t('browser.notFound')}</p>
               </div>
             )}
-            
+
             {sortedAndFilteredNodes.length > 0 && (
               <VirtualList
                 items={sortedAndFilteredNodes}
@@ -976,13 +1099,13 @@ export function FileBrowser() {
       )}
 
       {contextMenu.isOpen && contextMenu.node && (
-        <FileContextMenu 
+        <FileContextMenu
           key={contextMenu.node.id}
-          x={contextMenu.x} 
-          y={contextMenu.y} 
-          node={contextMenu.node} 
+          x={contextMenu.x}
+          y={contextMenu.y}
+          node={contextMenu.node}
           folderStat={contextMenu.node.isDirectory ? folderStats[contextMenu.node.relativePath] : undefined}
-          onClose={closeContextMenu} 
+          onClose={closeContextMenu}
         />
       )}
     </section>

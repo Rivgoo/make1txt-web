@@ -105,7 +105,21 @@ export const en = {
     resyncSuccess: 'Synchronized: {{added}} added, {{updated}} modified, {{deleted}} removed.',
     resyncNoChanges: 'Directory is already up to date.',
     resyncError: 'Failed to resynchronize directory from disk.',
-    noDirectoryLoaded: 'No directory is currently loaded.'
+    noDirectoryLoaded: 'No directory is currently loaded.',
+    scanExclusionsTooltip: 'Inspect folders/files excluded during scan',
+    scanExclusionsTitle: 'Scan Exclusions & Diagnostics',
+    scanExclusionsDesc: 'Items skipped during disk scan because "Prune globally ignored items during scan" is enabled:',
+    resyncWithoutPruning: 'Disable Pruning & Resync',
+    resyncNeededBanner: 'Scan filters changed — resync to load previously pruned folders.',
+    scanErrorsTitle: 'Unreadable / Skipped Entries ({{count}})',
+    ignoreReason: 'Ignore Reason',
+    ignoredByGitignore: 'Ignored by {{file}}:{{line}} ({{rule}})',
+    ignoredByRule: 'Ignored by rule: {{rule}}',
+    ignoredReasonGlobalDir: 'Global Path ({{rule}})',
+    ignoredReasonGlobalExt: 'Global Ext ({{rule}})',
+    ignoredReasonGlobalSize: 'Size Limit ({{rule}})',
+    ignoredReasonCustom: 'Local Rule ({{rule}})',
+    ignoredReasonLocalExt: 'Local Ext ({{rule}})'
   },
   settings: {
     title: 'Advanced Settings',

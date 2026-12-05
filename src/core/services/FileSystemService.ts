@@ -1,6 +1,20 @@
-import type { FileNode } from '../types/file.types';
+import type {
+  FileNode,
+  GitignoreScopeMap,
+  PrunedScanEntry,
+  ScanErrorEntry,
+} from '../types/file.types';
+import {
+  evaluateGitignoreOnStack,
+  matchGlobalIgnoredPath,
+  parseGitignoreContent,
+  type ScopeEntry,
+} from './IgnoreService';
+import { getFileExtension } from '../utils/stats.utils';
 
 const MAX_DEPTH = 100;
+const MAX_GITIGNORE_BYTES = 512 * 1024;
+const MAX_PRUNED_ENTRIES_LOG = 500;
 
 export async function requestDirectoryAccess(): Promise<FileSystemDirectoryHandle> {
   try {
@@ -24,30 +38,76 @@ interface ScanState {
   count: number;
 }
 
-type SkipPredicate = (
-  name: string,
-  relativePath: string,
-  isDirectory: boolean,
-) => boolean;
+export interface DirectoryScanContext {
+  useGitignore: boolean;
+  pruneIgnoredOnRead: boolean;
+  ignoredPaths: string[];
+  ignoredExtensions: string[];
+  gitignoreSources: Record<string, string>;
+  gitignoreScopes: GitignoreScopeMap;
+  prunedEntries: PrunedScanEntry[];
+  scanErrors: ScanErrorEntry[];
+}
 
 export async function readDirectoryRecursively(
   directoryHandle: FileSystemDirectoryHandle,
   onProgress?: (count: number) => void,
   signal?: AbortSignal,
-  skipPredicate?: SkipPredicate,
+  scanContext?: DirectoryScanContext,
   state: ScanState = { count: 0 },
   currentPath = '',
   depth = 0,
   parentId: string | null = null,
+  currentScopeDir = '',
+  ancestorScopes: readonly ScopeEntry[] = [],
 ): Promise<FileNode[]> {
   if (depth > MAX_DEPTH) return [];
 
   const nodes: FileNode[] = [];
   const entries: FileSystemHandle[] = [];
 
-  for await (const entry of directoryHandle.values()) {
-    if (signal?.aborted) throw new Error('Scanning cancelled');
-    entries.push(entry);
+  try {
+    for await (const entry of directoryHandle.values()) {
+      if (signal?.aborted) throw new Error('Scanning cancelled');
+      entries.push(entry);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'Scanning cancelled') {
+      throw err;
+    }
+    scanContext?.scanErrors.push({
+      relativePath: currentPath || directoryHandle.name,
+      message: err instanceof Error ? err.message : 'Failed to enumerate directory',
+    });
+    return [];
+  }
+
+  // Eagerly discover and compile .gitignore in this directory BEFORE sorting/skipping/recursing
+  let dirScopeStack = ancestorScopes;
+  if (scanContext) {
+    const gitignoreEntry = entries.find(
+      (e) => e.kind === 'file' && e.name === '.gitignore',
+    );
+    if (gitignoreEntry) {
+      const sourceFile = currentScopeDir ? `${currentScopeDir}/.gitignore` : '.gitignore';
+      try {
+        const giFile = await (gitignoreEntry as FileSystemFileHandle).getFile();
+        if (giFile.size <= MAX_GITIGNORE_BYTES) {
+          const giText = await giFile.text();
+          scanContext.gitignoreSources[currentScopeDir] = giText;
+          const compiledRules = parseGitignoreContent(giText, currentScopeDir, sourceFile);
+          scanContext.gitignoreScopes[currentScopeDir] = compiledRules;
+          if (compiledRules.length > 0) {
+            dirScopeStack = [...ancestorScopes, { scopeDir: currentScopeDir, rules: compiledRules }];
+          }
+        }
+      } catch (err) {
+        scanContext.scanErrors.push({
+          relativePath: currentPath ? `${currentPath}/.gitignore` : '.gitignore',
+          message: err instanceof Error ? err.message : 'Failed to read .gitignore',
+        });
+      }
+    }
   }
 
   entries.sort((a, b) => {
@@ -59,9 +119,53 @@ export async function readDirectoryRecursively(
     if (signal?.aborted) throw new Error('Scanning cancelled');
 
     const relativePath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+    const projectRelPath = currentScopeDir ? `${currentScopeDir}/${entry.name}` : entry.name;
     const isDirectory = entry.kind === 'directory';
 
-    if (skipPredicate?.(entry.name, relativePath, isDirectory)) continue;
+    if (scanContext?.pruneIgnoredOnRead) {
+      const matchedGlobalDir = matchGlobalIgnoredPath(
+        projectRelPath,
+        scanContext.ignoredPaths,
+      );
+      if (matchedGlobalDir !== null) {
+        if (isDirectory && scanContext.prunedEntries.length < MAX_PRUNED_ENTRIES_LOG) {
+          scanContext.prunedEntries.push({
+            relativePath,
+            name: entry.name,
+            isDirectory: true,
+            ignoreInfo: { reason: 'global-dir', rule: matchedGlobalDir },
+          });
+        }
+        continue;
+      }
+
+      if (!isDirectory) {
+        const ext = getFileExtension(entry.name);
+        if (scanContext.ignoredExtensions.includes(ext)) {
+          continue;
+        }
+      }
+
+      if (scanContext.useGitignore && dirScopeStack.length > 0) {
+        const gitMatch = evaluateGitignoreOnStack(dirScopeStack, projectRelPath, isDirectory);
+        if (gitMatch.ignored && gitMatch.matchedRule) {
+          if (scanContext.prunedEntries.length < MAX_PRUNED_ENTRIES_LOG) {
+            scanContext.prunedEntries.push({
+              relativePath,
+              name: entry.name,
+              isDirectory,
+              ignoreInfo: {
+                reason: 'gitignore',
+                rule: gitMatch.matchedRule.rawPattern,
+                sourceFile: gitMatch.matchedRule.sourceFile,
+                lineNumber: gitMatch.matchedRule.lineNumber,
+              },
+            });
+          }
+          continue;
+        }
+      }
+    }
 
     state.count++;
 
@@ -101,38 +205,47 @@ export async function readDirectoryRecursively(
         dirHandle,
         onProgress,
         signal,
-        skipPredicate,
+        scanContext,
         state,
         relativePath,
         depth + 1,
         nodeId,
+        projectRelPath,
+        dirScopeStack,
       );
       nodes.push(...children);
     } else {
-      const fileHandle = entry as FileSystemFileHandle;
-      const file = await fileHandle.getFile();
+      try {
+        const fileHandle = entry as FileSystemFileHandle;
+        const file = await fileHandle.getFile();
 
-      nodes.push({
-        id: nodeId,
-        name: entry.name,
-        relativePath,
-        isDirectory: false,
-        sizeBytes: file.size,
-        handle: fileHandle,
-        depth,
-        parentId,
-        isSelected: true,
-        isIgnored: false,
-        isGloballyIgnored: false,
-        isLocallyIgnored: false,
-        isExpanded: false,
-        outputMode: 'full',
-        outputModeSource: 'default',
-        outputModeAnchorPath: null,
-        csharpCompressionLevel: 'none',
-        csharpCompressionSource: 'default',
-        csharpCompressionAnchorPath: null,
-      });
+        nodes.push({
+          id: nodeId,
+          name: entry.name,
+          relativePath,
+          isDirectory: false,
+          sizeBytes: file.size,
+          handle: fileHandle,
+          depth,
+          parentId,
+          isSelected: true,
+          isIgnored: false,
+          isGloballyIgnored: false,
+          isLocallyIgnored: false,
+          isExpanded: false,
+          outputMode: 'full',
+          outputModeSource: 'default',
+          outputModeAnchorPath: null,
+          csharpCompressionLevel: 'none',
+          csharpCompressionSource: 'default',
+          csharpCompressionAnchorPath: null,
+        });
+      } catch (err) {
+        scanContext?.scanErrors.push({
+          relativePath,
+          message: err instanceof Error ? err.message : 'Failed to read file metadata',
+        });
+      }
     }
   }
 

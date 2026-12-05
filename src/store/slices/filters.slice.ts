@@ -1,4 +1,4 @@
-﻿import type { StateCreator } from 'zustand';
+import type { StateCreator } from 'zustand';
 import type { FileStore, FiltersSlice } from '../store.types';
 import type { ExtensionStat, OutputMode } from '@/core/types/file.types';
 import { computeNodes, recompileAndRecalculate } from '../helpers/node.helper';
@@ -12,9 +12,9 @@ import {
 } from '@/core/utils/hierarchical-override.utils';
 
 export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> = (set, get) => ({
-  localFilters: { 
-    extensions: {}, 
-    customPatterns: [], 
+  localFilters: {
+    extensions: {},
+    customPatterns: [],
     outputModeOverrides: {},
     showGloballyIgnored: false,
     showLocallyIgnored: true,
@@ -44,20 +44,20 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
     set((state) => {
       const extData = state.localFilters.extensions[ext];
       if (!extData) return state;
-      
+
       const newIsActive = !extData.isActive;
       const newFilters = {
         ...state.localFilters,
         extensions: {
           ...state.localFilters.extensions,
-          [ext]: { ...extData, isActive: newIsActive }
-        }
+          [ext]: { ...extData, isActive: newIsActive },
+        },
       };
-      
+
       const tempState = { ...state, localFilters: newFilters };
       return {
         localFilters: newFilters,
-        nodes: computeNodes(tempState, newIsActive ? ext : undefined)
+        nodes: computeNodes(tempState, newIsActive ? ext : undefined),
       };
     });
     get().evaluateTokenization();
@@ -69,13 +69,13 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
       for (const e in state.localFilters.extensions) {
         newExts[e] = { ...state.localFilters.extensions[e], isActive };
       }
-      
+
       const newFilters = { ...state.localFilters, extensions: newExts };
       const tempState = { ...state, localFilters: newFilters };
-      
+
       return {
         localFilters: newFilters,
-        nodes: computeNodes(tempState, undefined, isActive)
+        nodes: computeNodes(tempState, undefined, isActive),
       };
     });
     get().evaluateTokenization();
@@ -83,12 +83,15 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
 
   addCustomPattern: (pattern) => {
     set((state) => {
-      const exists = state.localFilters.customPatterns.find(p => p.pattern === pattern);
+      const exists = state.localFilters.customPatterns.find((p) => p.pattern === pattern);
       if (exists) return state;
-      
-      const newFilters = { 
-        ...state.localFilters, 
-        customPatterns: [...state.localFilters.customPatterns, { id: crypto.randomUUID(), pattern, isActive: true }] 
+
+      const newFilters = {
+        ...state.localFilters,
+        customPatterns: [
+          ...state.localFilters.customPatterns,
+          { id: crypto.randomUUID(), pattern, isActive: true, matchType: 'glob' as const },
+        ],
       };
       return { localFilters: newFilters, ...recompileAndRecalculate({ ...state, localFilters: newFilters }) };
     });
@@ -97,9 +100,11 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
 
   updateCustomPattern: (id, newPattern) => {
     set((state) => {
-      const newFilters = { 
-        ...state.localFilters, 
-        customPatterns: state.localFilters.customPatterns.map(p => p.id === id ? { ...p, pattern: newPattern } : p) 
+      const newFilters = {
+        ...state.localFilters,
+        customPatterns: state.localFilters.customPatterns.map((p) =>
+          p.id === id ? { ...p, pattern: newPattern, matchType: 'glob' as const } : p,
+        ),
       };
       return { localFilters: newFilters, ...recompileAndRecalculate({ ...state, localFilters: newFilters }) };
     });
@@ -108,9 +113,11 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
 
   toggleCustomPattern: (id) => {
     set((state) => {
-      const newFilters = { 
-        ...state.localFilters, 
-        customPatterns: state.localFilters.customPatterns.map(p => p.id === id ? { ...p, isActive: !p.isActive } : p) 
+      const newFilters = {
+        ...state.localFilters,
+        customPatterns: state.localFilters.customPatterns.map((p) =>
+          p.id === id ? { ...p, isActive: !p.isActive } : p,
+        ),
       };
       return { localFilters: newFilters, ...recompileAndRecalculate({ ...state, localFilters: newFilters }) };
     });
@@ -119,9 +126,9 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
 
   removeCustomPattern: (id) => {
     set((state) => {
-      const newFilters = { 
-        ...state.localFilters, 
-        customPatterns: state.localFilters.customPatterns.filter(p => p.id !== id) 
+      const newFilters = {
+        ...state.localFilters,
+        customPatterns: state.localFilters.customPatterns.filter((p) => p.id !== id),
       };
       return { localFilters: newFilters, ...recompileAndRecalculate({ ...state, localFilters: newFilters }) };
     });
@@ -131,15 +138,15 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
   moveCustomPattern: (id, direction) => {
     set((state) => {
       const patterns = [...state.localFilters.customPatterns];
-      const idx = patterns.findIndex(p => p.id === id);
+      const idx = patterns.findIndex((p) => p.id === id);
       if (idx < 0) return state;
-      
+
       if (direction === 'up' && idx > 0) {
         [patterns[idx - 1], patterns[idx]] = [patterns[idx], patterns[idx - 1]];
       } else if (direction === 'down' && idx < patterns.length - 1) {
         [patterns[idx + 1], patterns[idx]] = [patterns[idx], patterns[idx + 1]];
       }
-      
+
       const newFilters = { ...state.localFilters, customPatterns: patterns };
       return { localFilters: newFilters, ...recompileAndRecalculate({ ...state, localFilters: newFilters }) };
     });
@@ -148,24 +155,27 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
 
   toggleLocalPathIgnore: (path) => {
     set((state) => {
-      const exists = state.localFilters.customPatterns.find(p => p.pattern === path);
-      
+      const exists = state.localFilters.customPatterns.find((p) => p.pattern === path);
+
       if (exists) {
-        const newPatterns = state.localFilters.customPatterns.filter(p => p.pattern !== path);
+        const newPatterns = state.localFilters.customPatterns.filter((p) => p.pattern !== path);
         const newFilters = { ...state.localFilters, customPatterns: newPatterns };
-        
+
         const pathPrefix = `${path}/`;
-        const newNodes = state.nodes.map(n => {
+        const newNodes = state.nodes.map((n) => {
           if (n.relativePath === path || n.relativePath.startsWith(pathPrefix)) {
             return { ...n, isSelected: true };
           }
           return n;
         });
-        
+
         const tempState = { ...state, nodes: newNodes, localFilters: newFilters };
         return { localFilters: newFilters, ...recompileAndRecalculate(tempState) };
       } else {
-        const newPatterns = [...state.localFilters.customPatterns, { id: crypto.randomUUID(), pattern: path, isActive: true }];
+        const newPatterns = [
+          ...state.localFilters.customPatterns,
+          { id: crypto.randomUUID(), pattern: path, isActive: true, matchType: 'exact' as const },
+        ];
         const newFilters = { ...state.localFilters, customPatterns: newPatterns };
         return { localFilters: newFilters, ...recompileAndRecalculate({ ...state, localFilters: newFilters }) };
       }
@@ -178,7 +188,6 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
       const currentOverrides = state.localFilters.outputModeOverrides ?? {};
       const nextOverrides = setOutputModeOverride(currentOverrides, relativePath, mode);
 
-      // Auto-Guard 1: Auto-enable generateTree when marking structure-only
       const generateTree =
         mode === 'structure-only' && !state.localFilters.generateTree
           ? true
@@ -190,8 +199,6 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
         generateTree,
       };
 
-      // Auto-Guard 2: If marking a folder with 0 selected non-ignored descendants as structure-only,
-      // auto-select its non-ignored descendants so the action has immediate observable effect.
       let updatedNodes = state.nodes;
       if (mode === 'structure-only') {
         const target = state.nodes.find((n) => n.relativePath === relativePath);
@@ -202,7 +209,7 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
               !n.isDirectory &&
               !n.isIgnored &&
               n.isSelected &&
-              n.relativePath.startsWith(prefix)
+              n.relativePath.startsWith(prefix),
           );
           if (!hasSelectedDescendant) {
             updatedNodes = state.nodes.map((n) => {
@@ -236,7 +243,6 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
   clearNodeOutputModeOverride: (relativePath) => {
     const state = get();
     const overrides = state.localFilters.outputModeOverrides ?? {};
-    // Determine parent's inherited mode and pass it to setNodeOutputMode so self + redundant children prune cleanly
     let parentMode: OutputMode = 'full';
     const parts = relativePath.split('/');
     parts.pop();
@@ -267,13 +273,12 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
   },
 
   toggleCSharpCompression: (isEnabled) => {
-    set((state) => {
-      const newFilters = {
+    set((state) => ({
+      localFilters: {
         ...state.localFilters,
         isCSharpCompressionEnabled: isEnabled,
-      };
-      return { localFilters: newFilters };
-    });
+      },
+    }));
     get().evaluateTokenization();
   },
 
@@ -303,7 +308,7 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
         currentOverrides,
         relativePath,
         level,
-        defaultLevel
+        defaultLevel,
       );
       const newFilters = {
         ...state.localFilters,
@@ -326,7 +331,7 @@ export const createFiltersSlice: StateCreator<FileStore, [], [], FiltersSlice> =
       const nextOverrides = clearHierarchicalOverride(
         currentOverrides,
         relativePath,
-        defaultLevel
+        defaultLevel,
       );
       const newFilters = {
         ...state.localFilters,

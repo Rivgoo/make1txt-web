@@ -1,12 +1,12 @@
 import { useEffect, useState, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { 
-  IconFolder, IconFileText, IconCircleCheck, IconCircleDashed, 
-  IconWeight, IconClock, IconRoute, IconFiles, IconLoader2, IconX, 
+import {
+  IconFolder, IconFileText, IconCircleCheck, IconCircleDashed,
+  IconWeight, IconClock, IconRoute, IconFiles, IconLoader2, IconX,
   IconEye, IconEyeOff, IconWorld, IconMapPin, IconMapPinOff, IconCopy, IconCpu, IconWand, IconRefresh,
-  IconChecks, IconSquareX, IconBinaryTree, IconArrowBackUp
+  IconChecks, IconSquareX, IconBinaryTree, IconArrowBackUp, IconAlertTriangle
 } from '@tabler/icons-react';
-import type { FileNode } from '@/core/types/file.types';
+import type { FileNode, IgnoreInfo } from '@/core/types/file.types';
 import type { FolderStat } from '@/store/useFileStore';
 import { useFileStore } from '@/store/useFileStore';
 import { useToast } from '@/shared/context/useToast';
@@ -34,16 +34,16 @@ interface MetaData {
 
 export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContextMenuProps) {
   const { t } = useTranslation();
-  const { 
-    toggleSelection, setDirectChildrenSelection, nodes, previewNode, setPreviewNode, globalSettings, updateGlobalSettings, 
+  const {
+    toggleSelection, setDirectChildrenSelection, nodes, previewNode, setPreviewNode, globalSettings, updateGlobalSettings,
     localFilters, toggleExtension, toggleLocalPathIgnore, baseMetricsMap, optimizedMetricsMap, appliedOptimizationHash, appliedOptimizationRules,
     setNodeOutputMode, clearNodeOutputModeOverride,
     setNodeCSharpCompressionLevel, clearNodeCSharpCompressionOverride,
     resyncSubtree, isResyncing
   } = useFileStore();
-  
+
   const { showToast } = useToast();
-  
+
   const [meta, setMeta] = useState<MetaData | null>(null);
   const [isLoadingMeta, setIsLoadingMeta] = useState(true);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -54,28 +54,30 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
   const isGlobalFolderIgnored = node.isDirectory && globalSettings?.ignoredPaths?.includes(node.name);
 
   const localPatternCheck = node.relativePath;
-  const isLocallyIgnored = localFilters?.customPatterns?.some(p => p.pattern === localPatternCheck && p.isActive);
+  const isLocallyIgnored = localFilters?.customPatterns?.some(
+    (p) => p.pattern === localPatternCheck && p.isActive,
+  );
   const isPreviewing = previewNode?.id === node.id;
 
   const directFiles = node.isDirectory
-    ? nodes.filter(n => n.parentId === node.id && !n.isDirectory && !n.isIgnored)
+    ? nodes.filter((n) => n.parentId === node.id && !n.isDirectory && !n.isIgnored)
     : [];
-  const allDirectSelected = directFiles.length > 0 && directFiles.every(f => f.isSelected);
-  const noneDirectSelected = directFiles.length > 0 && directFiles.every(f => !f.isSelected);
+  const allDirectSelected = directFiles.length > 0 && directFiles.every((f) => f.isSelected);
+  const noneDirectSelected = directFiles.length > 0 && directFiles.every((f) => !f.isSelected);
 
   useLayoutEffect(() => {
     if (!menuRef.current) return;
-    
+
     const rect = menuRef.current.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    
+
     let newTop = y;
     let newLeft = x;
-    
+
     if (x + rect.width > vw) newLeft = vw - rect.width - 8;
     if (y + rect.height > vh) newTop = vh - rect.height - 8;
-    
+
     menuRef.current.style.top = `${newTop}px`;
     menuRef.current.style.left = `${newLeft}px`;
     menuRef.current.style.visibility = 'visible';
@@ -87,9 +89,9 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
     const fetchMeta = async () => {
       if (node.isDirectory) {
         const prefix = node.relativePath + '/';
-        const descendants = nodes.filter(n => !n.isDirectory && n.relativePath.startsWith(prefix));
+        const descendants = nodes.filter((n) => !n.isDirectory && n.relativePath.startsWith(prefix));
         const size = descendants.reduce((acc, curr) => acc + curr.sizeBytes, 0);
-        
+
         if (isMounted) {
           setMeta({ folderSize: size });
           setIsLoadingMeta(false);
@@ -121,15 +123,43 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
     };
 
     fetchMeta();
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, [node, nodes, t]);
 
+  const formatIgnoreReason = (info: IgnoreInfo): string => {
+    switch (info.reason) {
+      case 'gitignore':
+        return t('browser.ignoredByGitignore', {
+          file: info.sourceFile ?? '.gitignore',
+          line: info.lineNumber ?? 1,
+          rule: info.rule,
+        });
+      case 'global-dir':
+        return t('browser.ignoredReasonGlobalDir', { rule: info.rule });
+      case 'global-ext':
+        return t('browser.ignoredReasonGlobalExt', { rule: info.rule });
+      case 'global-size':
+        return t('browser.ignoredReasonGlobalSize', { rule: info.rule });
+      case 'custom-pattern':
+        return t('browser.ignoredReasonCustom', { rule: info.rule });
+      case 'local-ext':
+        return t('browser.ignoredReasonLocalExt', { rule: info.rule });
+      default:
+        return info.rule;
+    }
+  };
+
   const handleCopyPath = () => {
-    navigator.clipboard.writeText(node.relativePath).then(() => {
-      showToast('success', t('common.copied'), t('browser.pathCopied'));
-    }).catch(() => {
-      showToast('error', t('common.error'), t('browser.pathCopyFailed'));
-    });
+    navigator.clipboard
+      .writeText(node.relativePath)
+      .then(() => {
+        showToast('success', t('common.copied'), t('browser.pathCopied'));
+      })
+      .catch(() => {
+        showToast('error', t('common.error'), t('browser.pathCopyFailed'));
+      });
     onClose();
   };
 
@@ -146,7 +176,7 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
             added: stats.addedCount,
             updated: stats.updatedCount,
             deleted: stats.deletedCount,
-          })
+          }),
         );
       } else {
         showToast('info', t('common.info'), t('browser.resyncNoChanges'));
@@ -191,18 +221,30 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
   const handleToggleLocalPath = () => {
     toggleLocalPathIgnore(node.relativePath);
     if (isLocallyIgnored) {
-      showToast('info', t('browser.localFilters'), t('quickSettings.ruleRemoved').replace('{{pattern}}', localPatternCheck));
+      showToast(
+        'info',
+        t('browser.localFilters'),
+        t('quickSettings.ruleRemoved').replace('{{pattern}}', localPatternCheck),
+      );
     } else {
-      showToast('warning', t('browser.localFilters'), t('quickSettings.ruleAdded').replace('{{pattern}}', localPatternCheck));
+      showToast(
+        'warning',
+        t('browser.localFilters'),
+        t('quickSettings.ruleAdded').replace('{{pattern}}', localPatternCheck),
+      );
     }
     onClose();
   };
 
   const handleToggleGlobalExt = () => {
     if (isGlobalExtIgnored) {
-      updateGlobalSettings({ ignoredExtensions: globalSettings.ignoredExtensions.filter(e => e !== ext) });
+      updateGlobalSettings({
+        ignoredExtensions: globalSettings.ignoredExtensions.filter((e) => e !== ext),
+      });
     } else {
-      updateGlobalSettings({ ignoredExtensions: [...globalSettings.ignoredExtensions, ext] });
+      updateGlobalSettings({
+        ignoredExtensions: [...globalSettings.ignoredExtensions, ext],
+      });
     }
     onClose();
   };
@@ -214,9 +256,13 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
 
   const handleToggleGlobalFolder = () => {
     if (isGlobalFolderIgnored) {
-      updateGlobalSettings({ ignoredPaths: globalSettings.ignoredPaths.filter(p => p !== node.name) });
+      updateGlobalSettings({
+        ignoredPaths: globalSettings.ignoredPaths.filter((p) => p !== node.name),
+      });
     } else {
-      updateGlobalSettings({ ignoredPaths: [...globalSettings.ignoredPaths, node.name] });
+      updateGlobalSettings({
+        ignoredPaths: [...globalSettings.ignoredPaths, node.name],
+      });
     }
     onClose();
   };
@@ -256,7 +302,7 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
         appliedOptimizationRules,
         isCSharpEnabled,
         node.csharpCompressionLevel,
-        csOptions
+        csOptions,
       )
     : 'none';
   const optEntry = !node.isDirectory ? optimizedMetricsMap[node.id] : undefined;
@@ -293,15 +339,19 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
 
   return (
     <div className="context-menu-overlay" onContextMenu={(e) => { e.preventDefault(); onClose(); }} onClick={onClose}>
-      <div 
+      <div
         ref={menuRef}
-        className="context-menu" 
+        className="context-menu"
         style={{ visibility: 'hidden' }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="context-menu-header">
           <div className="context-menu-header-info">
-            {node.isDirectory ? <IconFolder size={20} className="context-menu-header-icon" /> : <IconFileText size={20} className="context-menu-header-icon" />}
+            {node.isDirectory ? (
+              <IconFolder size={20} className="context-menu-header-icon" />
+            ) : (
+              <IconFileText size={20} className="context-menu-header-icon" />
+            )}
             <span className="context-menu-header-title" title={node.name}>{node.name}</span>
           </div>
           <button className="context-menu-close-btn" onClick={onClose}>
@@ -314,8 +364,8 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
             <div className="context-menu-section-title">{t('browser.actions')}</div>
 
             {node.isDirectory && (
-              <button 
-                className="context-menu-action" 
+              <button
+                className="context-menu-action"
                 onClick={handleResyncFolder}
                 disabled={isResyncing}
               >
@@ -323,10 +373,10 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
                 {t('browser.resyncFolder')}
               </button>
             )}
-            
+
             {!node.isDirectory && (
               <button className="context-menu-action" onClick={handleTogglePreview}>
-                {isPreviewing ? <IconEyeOff size={18} /> : <IconEye size={18} />} 
+                {isPreviewing ? <IconEyeOff size={18} /> : <IconEye size={18} />}
                 {isPreviewing ? t('browser.closeContent') : t('browser.viewContent')}
               </button>
             )}
@@ -336,7 +386,7 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
             </button>
 
             {!node.isIgnored && (
-              <button 
+              <button
                 className={`context-menu-action ${node.isSelected ? 'action-exclude' : 'action-include'}`}
                 onClick={handleToggleSelection}
               >
@@ -464,19 +514,19 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
             <div className="context-menu-divider" />
             <div className="context-menu-section-title">{t('browser.localFilters')}</div>
 
-            <button 
-              className={`context-menu-action ${isLocallyIgnored ? 'action-include' : 'action-exclude'}`} 
+            <button
+              className={`context-menu-action ${isLocallyIgnored ? 'action-include' : 'action-exclude'}`}
               onClick={handleToggleLocalPath}
             >
               {isLocallyIgnored ? <IconMapPinOff size={18} /> : <IconMapPin size={18} />}
-              {isLocallyIgnored 
+              {isLocallyIgnored
                 ? (node.isDirectory ? t('browser.unignoreFolder') : t('browser.unignoreFile'))
                 : (node.isDirectory ? t('browser.ignoreFolder') : t('browser.ignoreFile'))}
             </button>
 
             {!node.isDirectory && !isGlobalExtIgnored && ext !== 'no-extension' && (
               <button className={`context-menu-action ${isLocalExtIgnored ? 'action-include' : 'action-exclude'}`} onClick={handleToggleLocalExt}>
-                <IconMapPin size={18} /> 
+                <IconMapPin size={18} />
                 {isLocalExtIgnored ? t('browser.includeExt') : t('browser.ignoreExt')}
                 <span className="context-menu-action-desc">{ext}</span>
               </button>
@@ -487,14 +537,14 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
 
             {node.isDirectory ? (
               <button className={`context-menu-action ${isGlobalFolderIgnored ? 'action-include' : 'action-exclude'}`} onClick={handleToggleGlobalFolder}>
-                <IconWorld size={18} /> 
+                <IconWorld size={18} />
                 {isGlobalFolderIgnored ? t('browser.globalIncludeFolder') : t('browser.globalIgnoreFolder')}
                 <span className="context-menu-action-desc">{node.name}</span>
               </button>
             ) : (
               ext !== 'no-extension' && (
                 <button className={`context-menu-action ${isGlobalExtIgnored ? 'action-include' : 'action-exclude'}`} onClick={handleToggleGlobalExt}>
-                  <IconWorld size={18} /> 
+                  <IconWorld size={18} />
                   {isGlobalExtIgnored ? t('browser.globalIncludeExt') : t('browser.globalIgnoreExt')}
                   <span className="context-menu-action-desc">{ext}</span>
                 </button>
@@ -510,6 +560,20 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
                 <span className="meta-value">{node.relativePath}</span>
               </div>
             </div>
+
+            {node.isIgnored && node.ignoreInfo && (
+              <div className="meta-row">
+                <IconAlertTriangle size={16} className="meta-icon" style={{ color: 'var(--warning)' }} />
+                <div className="meta-details">
+                  <span className="meta-label" style={{ color: 'var(--warning)' }}>
+                    {t('browser.ignoreReason')}
+                  </span>
+                  <span className="meta-value" style={{ color: 'var(--warning)' }}>
+                    {formatIgnoreReason(node.ignoreInfo)}
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="meta-row">
               <IconWeight size={16} className="meta-icon" />
@@ -559,7 +623,9 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
               <div className="meta-row">
                 <IconWand size={16} className="meta-icon" style={{ color: 'var(--success)' }} />
                 <div className="meta-details">
-                  <span className="meta-label" style={{ color: 'var(--success)' }}>{t('optimization.optimized', 'Optimized Size')}</span>
+                  <span className="meta-label" style={{ color: 'var(--success)' }}>
+                    {t('optimization.optimized', 'Optimized Size')}
+                  </span>
                   <span className="meta-value" style={{ color: 'var(--success)', fontWeight: 600 }}>
                     {formatFileSize(optSize)} (-{formatFileSize(selectedBaseSize - optSize)})
                   </span>
