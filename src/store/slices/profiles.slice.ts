@@ -223,7 +223,7 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
     }));
   },
 
-  loadProfile: async (profile) => {
+  loadProfile: async (profile, onBeforeScan) => {
     if (get().isLoading) throw new Error('ALREADY_LOADING');
 
     if (profile.directoryHandle) {
@@ -242,6 +242,9 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
 
       get().setProfileHealth(profile.id, 'healthy');
 
+      // Close modal as soon as pre-flight succeeds so the scan overlay is immediately visible
+      onBeforeScan?.();
+
       const updatedProfile: Profile = { ...profile, lastUsed: Date.now() };
       await dbService.saveProfile(updatedProfile);
       await get().fetchProfiles();
@@ -254,6 +257,7 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
 
       await get().loadDirectoryFromHandle(profile.directoryHandle, updatedProfile, true);
     } else {
+      onBeforeScan?.();
       const updatedProfile: Profile = { ...profile, lastUsed: Date.now() };
       await dbService.saveProfile(updatedProfile);
       await get().fetchProfiles();

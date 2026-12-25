@@ -154,7 +154,7 @@ export interface ProfilesSlice {
 
   fetchProfiles: () => Promise<void>;
   saveCurrentProfile: (name: string, saveDirectory: boolean) => Promise<void>;
-  loadProfile: (profile: Profile) => Promise<void>;
+  loadProfile: (profile: Profile, onBeforeScan?: () => void) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
   checkProfileChanges: () => void;
   saveActiveProfileChanges: () => Promise<void>;

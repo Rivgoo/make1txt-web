@@ -267,8 +267,7 @@ export function ProfilesModal({ isOpen, onClose }: ProfilesModalProps) {
     setOpenMenuId(null);
 
     try {
-      await loadProfile(profile);
-      handleClose();
+      await loadProfile(profile, handleClose);
       if (profile.directoryHandle) {
         showToast('success', t('common.success'), t('profiles.loadedWithDir'));
       } else {
