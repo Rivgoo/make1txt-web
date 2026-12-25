@@ -4,6 +4,7 @@ import type {
   PrunedScanEntry,
   ScanErrorEntry,
 } from '../types/file.types';
+import type { DirectoryHealthStatus } from '../types/profile-migration.types';
 import {
   evaluateGitignoreOnStack,
   matchGlobalIgnoredPath,
@@ -32,6 +33,76 @@ export async function verifyDirectoryPermission(
 
   const result = await directoryHandle.requestPermission({ mode: 'read' });
   return result === 'granted';
+}
+
+/**
+ * Non-intrusive O(1) health probe for a persisted directory handle.
+ * Never triggers an OS permission prompt (only reads disk if already 'granted').
+ */
+export async function probeDirectoryHandleHealth(
+  directoryHandle?: FileSystemDirectoryHandle | null,
+): Promise<{ status: DirectoryHealthStatus; errorMessage?: string }> {
+  if (!directoryHandle) {
+    return { status: 'unbound' };
+  }
+
+  try {
+    const permission = await directoryHandle.queryPermission({ mode: 'read' });
+    if (permission === 'denied') {
+      return { status: 'denied' };
+    }
+    if (permission === 'prompt') {
+      return { status: 'needs-permission' };
+    }
+
+    // Permission is 'granted' — execute a zero-allocation probe against the OS filesystem.
+    const iter = directoryHandle.values();
+    await iter.next();
+    return { status: 'healthy' };
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    const message = err instanceof Error ? err.message : 'Directory probe failed';
+
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return { status: 'denied', errorMessage: message };
+    }
+    // NotFoundError, InvalidStateError, or other stale handle errors require relink.
+    return { status: 'missing', errorMessage: message };
+  }
+}
+
+/**
+ * Requests/verifies read permission AND probes physical directory existence on disk.
+ * Throws explicit error codes: 'NO_PERMISSION' or 'DIR_NOT_FOUND'.
+ */
+export async function verifyAndProbeDirectory(
+  directoryHandle: FileSystemDirectoryHandle,
+): Promise<void> {
+  let hasPermission: boolean;
+  try {
+    hasPermission = await verifyDirectoryPermission(directoryHandle);
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotFoundError' || name === 'InvalidStateError') {
+      throw new Error('DIR_NOT_FOUND');
+    }
+    throw new Error('NO_PERMISSION');
+  }
+
+  if (!hasPermission) {
+    throw new Error('NO_PERMISSION');
+  }
+
+  try {
+    const iter = directoryHandle.values();
+    await iter.next();
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      throw new Error('NO_PERMISSION');
+    }
+    throw new Error('DIR_NOT_FOUND');
+  }
 }
 
 interface ScanState {

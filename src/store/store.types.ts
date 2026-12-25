@@ -17,6 +17,13 @@ import type {
 } from '@/core/types/csharp-compression.types';
 import type { OptimizationRule } from '@/core/types/optimization.types';
 import type { BaseFileMetrics, OptimizedFileMetrics } from '@/core/types/worker.types';
+import type {
+  DirectoryHealthStatus,
+  MigrationCompatibilityReport,
+  ProfileHealthRecord,
+  RuleCategoryKey,
+  RuleImportStrategy,
+} from '@/core/types/profile-migration.types';
 
 export interface FolderStat {
   total: number;
@@ -142,6 +149,8 @@ export interface ProfilesSlice {
   activeProfileId: string | null;
   activeProfileSnapshot: Profile | null;
   hasUnsavedProfileChanges: boolean;
+  profileHealthMap: Record<string, ProfileHealthRecord>;
+  lastMigrationReport: MigrationCompatibilityReport | null;
 
   fetchProfiles: () => Promise<void>;
   saveCurrentProfile: (name: string, saveDirectory: boolean) => Promise<void>;
@@ -149,6 +158,50 @@ export interface ProfilesSlice {
   deleteProfile: (id: string) => Promise<void>;
   checkProfileChanges: () => void;
   saveActiveProfileChanges: () => Promise<void>;
+
+  // Health probing
+  probeProfilesHealth: (profileIds?: string[]) => Promise<void>;
+  setProfileHealth: (
+    profileId: string,
+    status: DirectoryHealthStatus,
+    errorMessage?: string,
+  ) => void;
+
+  // Core recovery & migration
+  relinkProfileDirectory: (
+    profileId: string,
+    loadAfterRelink?: boolean,
+  ) => Promise<MigrationCompatibilityReport | null>;
+  migrateProfileDirectory: (
+    profileId: string,
+    loadAfterMigrate?: boolean,
+  ) => Promise<MigrationCompatibilityReport | null>;
+  detachProfileDirectory: (profileId: string) => Promise<void>;
+
+  // QoL profile & rule portability
+  applyProfileRulesOnly: (
+    profile: Profile,
+    strategy?: RuleImportStrategy,
+  ) => MigrationCompatibilityReport | null;
+  duplicateProfile: (
+    profileId: string,
+    newName?: string,
+    includeDirectory?: boolean,
+  ) => Promise<Profile>;
+  renameProfile: (profileId: string, newName: string) => Promise<void>;
+  copyProfileRulesToClipboard: (
+    target: string | 'current',
+    categories: RuleCategoryKey[],
+  ) => Promise<string>;
+  pasteRulesFromClipboard: (
+    target: string | 'current',
+    strategy: RuleImportStrategy,
+    rawJson?: string,
+  ) => Promise<RuleCategoryKey[]>;
+  exportProfilesToJson: (profileIds?: string[]) => string;
+  importProfilesFromJson: (jsonText: string) => Promise<number>;
+  clearMigrationReport: () => void;
+  pruneOrphanedRulesFromActive: () => void;
 }
 
 export interface OptimizationSlice {

@@ -187,6 +187,12 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
           showToast('warning', t('common.wait'), t('browser.alreadyLoading'));
         } else if (error.message === 'NO_PERMISSION') {
           showToast('error', t('common.error'), t('browser.noPermission'));
+        } else if (error.message === 'DIR_NOT_FOUND') {
+          showToast(
+            'error',
+            t('common.error'),
+            t('profiles.dirNotFoundError', { name: node.name }),
+          );
         } else {
           showToast('error', t('common.error'), error.message || t('browser.resyncError'));
         }

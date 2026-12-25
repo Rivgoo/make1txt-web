@@ -168,6 +168,17 @@ export function FileBrowser() {
           showToast('warning', t('common.wait'), t('browser.alreadyLoading'));
         } else if (error.message === 'NO_PERMISSION') {
           showToast('error', t('common.error'), t('browser.noPermission'));
+        } else if (error.message === 'DIR_NOT_FOUND') {
+          const activeId = useFileStore.getState().activeProfileId;
+          if (activeId) {
+            useFileStore.getState().setProfileHealth(activeId, 'missing', error.message);
+          }
+          const rootName = useFileStore.getState().rootHandle?.name ?? '';
+          showToast(
+            'error',
+            t('common.error'),
+            t('profiles.dirNotFoundError', { name: rootName }),
+          );
         } else if (error.message === 'NO_DIRECTORY_LOADED') {
           showToast('warning', t('common.warning'), t('browser.noDirectoryLoaded'));
         } else {

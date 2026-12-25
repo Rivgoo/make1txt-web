@@ -4,9 +4,13 @@ import type { FileNode, GitignoreScopeMap, LocalFilters } from '@/core/types/fil
 import {
   requestDirectoryAccess,
   readDirectoryRecursively,
-  verifyDirectoryPermission,
+  verifyAndProbeDirectory,
   type DirectoryScanContext,
 } from '@/core/services/FileSystemService';
+import {
+  analyzeMigrationCompatibility,
+  rebaseSavedLocalFilters,
+} from '@/core/services/ProfileMigrationService';
 import {
   getProjectRelativePath,
   parseGitignoreContent,
@@ -63,8 +67,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     set({ isResyncing: true });
 
     try {
-      const hasPermission = await verifyDirectoryPermission(rootHandle);
-      if (!hasPermission) throw new Error('NO_PERMISSION');
+      await verifyAndProbeDirectory(rootHandle);
 
       const scanContext: DirectoryScanContext = {
         useGitignore: globalSettings.useGitignore,
@@ -205,8 +208,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
     try {
       const dirHandle = targetNode.handle as FileSystemDirectoryHandle;
-      const hasPermission = await verifyDirectoryPermission(dirHandle);
-      if (!hasPermission) throw new Error('NO_PERMISSION');
+      await verifyAndProbeDirectory(dirHandle);
 
       const rootName = nodes.find((n) => n.depth === 0)?.relativePath ?? null;
       const targetProjectRel = getProjectRelativePath(targetNode, rootName, sourceMode);
@@ -530,6 +532,9 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
   loadDirectoryFromHandle: async (handle, applyProfile, isRestored = false) => {
     if (get().isLoading) throw new Error('ALREADY_LOADING');
 
+    // Verify permission & physical existence BEFORE mutating/clearing the current workspace
+    await verifyAndProbeDirectory(handle);
+
     get().cancelTokenization();
     const controller = new AbortController();
 
@@ -551,9 +556,6 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     });
 
     try {
-      const hasPermission = await verifyDirectoryPermission(handle);
-      if (!hasPermission) throw new Error('NO_PERMISSION');
-
       let activeGlobalSettings = get().globalSettings;
       if (applyProfile) {
         activeGlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, ...applyProfile.settings };
@@ -616,8 +618,14 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       );
 
       let localFiltersToApply: Partial<LocalFilters> = {};
+      let migrationReport = get().lastMigrationReport;
+
       if (applyProfile) {
-        const savedFilters = applyProfile.localFilters;
+        const oldRoot = applyProfile.directoryName ?? null;
+        const shouldRebase = oldRoot !== handle.name;
+        const savedFilters = shouldRebase
+          ? rebaseSavedLocalFilters(applyProfile.localFilters, oldRoot, handle.name).filters
+          : applyProfile.localFilters;
 
         Object.keys(extMap).forEach((ext) => {
           extMap[ext].isActive = !savedFilters.hiddenExtensions.includes(ext);
@@ -643,6 +651,25 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
             ...(savedFilters.csharpCompressionOptions ?? {}),
           },
         };
+
+        if (shouldRebase) {
+          const existingPaths = new Set(rawNodes.map((n) => n.relativePath));
+          const report = analyzeMigrationCompatibility(
+            savedFilters,
+            existingPaths,
+            oldRoot,
+            handle.name,
+          );
+          if (report.matchedPaths.length > 0 || report.orphanedPaths.length > 0) {
+            migrationReport = report;
+          } else {
+            migrationReport = null;
+          }
+        } else {
+          migrationReport = null;
+        }
+      } else {
+        migrationReport = null;
       }
 
       const currentChoice = get().localFilters?.enableCSharpAnalysis ?? true;
@@ -694,6 +721,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         isLoading: false,
         abortController: null,
         activeTab: 'tree' as const,
+        lastMigrationReport: migrationReport,
       };
 
       set({ ...initialState, ...recompileAndRecalculate(initialState) });
