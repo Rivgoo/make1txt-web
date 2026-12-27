@@ -524,4 +524,94 @@ namespace Demo {
     expect(Object.keys(unzipped).sort()).toEqual(['assets/empty/', 'src/main.ts']);
     expect(res.zipManifest!.emptyFoldersCount).toBe(1);
   });
+
+  it('writes identical LFH and CDH headers (flags, crc32, sizes, method, timestamps) with zero Data Descriptor mismatch', async () => {
+    const res = await runBundleGeneration({
+      exportFormat: 'zip',
+      zipSettings: {
+        ...DEFAULT_ZIP_EXPORT_SETTINGS,
+        includeEmptyFolders: true,
+      },
+      rootName: 'DemoProj',
+      sourceMode: 'browser-fs',
+      files: [
+        {
+          handle: null,
+          path: 'DemoProj/src/ascii.ts',
+          content: 'export const x = "hello ".repeat(50);\n',
+          outputMode: 'full',
+          csharpCompressionLevel: 'none',
+        },
+        {
+          handle: null,
+          path: 'DemoProj/src/Модуль/Кирилиця.cs',
+          content: fighterCs,
+          outputMode: 'full',
+          csharpCompressionLevel: 'none',
+        },
+        {
+          handle: null,
+          path: 'DemoProj/src/tiny.txt',
+          content: 'hi',
+          outputMode: 'full',
+          csharpCompressionLevel: 'none',
+        },
+      ],
+      emptyFolders: ['DemoProj/empty_dir'],
+      template: '',
+      maxFileSizeBytes: 0,
+      treeInput: {
+        generateTree: true,
+        includeIgnored: false,
+        showEmptyFolders: true,
+        symbols: DEFAULT_TREE_SYMBOLS,
+        treeWrapper: '{{tree}}',
+        nodes: treeNodes,
+      },
+    });
+
+    const bytes = new Uint8Array(await res.blob.arrayBuffer());
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+    let eocd = bytes.byteLength - 22;
+    while (eocd >= 0 && dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+    expect(eocd).toBeGreaterThanOrEqual(0);
+
+    const total = dv.getUint16(eocd + 10, true);
+    const cdSize = dv.getUint32(eocd + 12, true);
+    const cdOffset = dv.getUint32(eocd + 16, true);
+    expect(cdOffset + cdSize).toBe(eocd);
+
+    let pos = cdOffset;
+    for (let i = 0; i < total; i++) {
+      expect(dv.getUint32(pos, true)).toBe(0x02014b50);
+      const cdFlags = dv.getUint16(pos + 8, true);
+      const cdMethod = dv.getUint16(pos + 10, true);
+      const cdTime = dv.getUint16(pos + 12, true);
+      const cdDate = dv.getUint16(pos + 14, true);
+      const cdCrc = dv.getUint32(pos + 16, true);
+      const cdComp = dv.getUint32(pos + 20, true);
+      const cdUncomp = dv.getUint32(pos + 24, true);
+      const cdNameLen = dv.getUint16(pos + 28, true);
+      const cdExtraLen = dv.getUint16(pos + 30, true);
+      const cdCommentLen = dv.getUint16(pos + 32, true);
+      const lfhOffset = dv.getUint32(pos + 42, true);
+
+      expect(dv.getUint32(lfhOffset, true)).toBe(0x04034b50);
+      expect(dv.getUint16(lfhOffset + 6, true)).toBe(cdFlags);
+      expect(cdFlags & 0x0008).toBe(0); // No Data Descriptor bit
+      expect(cdFlags & 0x0800).toBe(0x0800); // UTF-8 bit set
+      expect(dv.getUint16(lfhOffset + 8, true)).toBe(cdMethod);
+      expect(dv.getUint16(lfhOffset + 10, true)).toBe(cdTime);
+      expect(dv.getUint16(lfhOffset + 12, true)).toBe(cdDate);
+      expect(dv.getUint32(lfhOffset + 14, true)).toBe(cdCrc);
+      expect(dv.getUint32(lfhOffset + 18, true)).toBe(cdComp);
+      expect(dv.getUint32(lfhOffset + 22, true)).toBe(cdUncomp);
+
+      pos += 46 + cdNameLen + cdExtraLen + cdCommentLen;
+    }
+
+    expect(pos).toBe(eocd);
+    expect(unzipSync(bytes)['src/tiny.txt']).toBeDefined();
+  });
 });
