@@ -1,4 +1,4 @@
-﻿import type { StateCreator } from 'zustand';
+import type { StateCreator } from 'zustand';
 import type { FileStore, ProfilesSlice } from '../store.types';
 import type { Profile, SavedLocalFilters } from '@/core/types/file.types';
 import type {
@@ -24,9 +24,8 @@ import {
   rebaseSavedLocalFilters,
 } from '@/core/services/ProfileMigrationService';
 import { recompileAndRecalculate } from '../helpers/node.helper';
-import { saveGlobalSettings } from '../helpers/settings.helper';
+import { mergeGlobalSettings, saveGlobalSettings } from '../helpers/settings.helper';
 import { PREDEFINED_OPTIMIZATION_RULES } from '@/core/constants/optimization.constants';
-import { DEFAULT_GLOBAL_SETTINGS } from '../constants';
 import { computeOptimizationHash } from '@/core/utils/optimization.utils';
 import { DEFAULT_CSHARP_COMPRESSION_OPTIONS } from '@/core/constants/csharp-compression.constants';
 
@@ -270,7 +269,7 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
 
       const state = get();
       const currentRoot = getCurrentRootName(state);
-      const mergedSettings = { ...DEFAULT_GLOBAL_SETTINGS, ...profile.settings };
+      const mergedSettings = mergeGlobalSettings(profile.settings);
       const effectiveFilters = currentRoot
         ? rebaseSavedLocalFilters(profile.localFilters, profile.directoryName ?? null, currentRoot)
             .filters

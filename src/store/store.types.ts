@@ -24,6 +24,7 @@ import type {
   RuleCategoryKey,
   RuleImportStrategy,
 } from '@/core/types/profile-migration.types';
+import type { ExportFormat, GeneratedZipResult } from '@/core/types/zip-export.types';
 
 export interface FolderStat {
   total: number;
@@ -61,6 +62,8 @@ export interface DirectorySlice {
   isRestoredFromProfile: boolean;
   activeTab: 'tree' | 'result';
   generatedText: string | null;
+  generatedZip: GeneratedZipResult | null;
+  generatedResultFormat: ExportFormat | null;
   previewNode: FileNode | null;
   sessionFileName: string | null;
   gitignoreSources: Record<string, string>;
@@ -72,6 +75,8 @@ export interface DirectorySlice {
 
   setActiveTab: (tab: 'tree' | 'result') => void;
   setGeneratedText: (text: string | null) => void;
+  setGeneratedZip: (zip: GeneratedZipResult | null) => void;
+  clearGeneratedResult: () => void;
   setPreviewNode: (node: FileNode | null) => void;
   setSessionFileName: (name: string | null) => void;
   loadDirectory: () => Promise<void>;
@@ -159,7 +164,6 @@ export interface ProfilesSlice {
   checkProfileChanges: () => void;
   saveActiveProfileChanges: () => Promise<void>;
 
-  // Health probing
   probeProfilesHealth: (profileIds?: string[]) => Promise<void>;
   setProfileHealth: (
     profileId: string,
@@ -167,7 +171,6 @@ export interface ProfilesSlice {
     errorMessage?: string,
   ) => void;
 
-  // Core recovery & migration
   relinkProfileDirectory: (
     profileId: string,
     loadAfterRelink?: boolean,
@@ -178,7 +181,6 @@ export interface ProfilesSlice {
   ) => Promise<MigrationCompatibilityReport | null>;
   detachProfileDirectory: (profileId: string) => Promise<void>;
 
-  // QoL profile & rule portability
   applyProfileRulesOnly: (
     profile: Profile,
     strategy?: RuleImportStrategy,

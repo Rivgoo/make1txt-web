@@ -594,6 +594,10 @@ export function applyRulesBundleToFilters(
               ...DEFAULT_GLOBAL_SETTINGS.treeSymbols,
               ...(incoming.treeSymbols ?? {}),
             },
+            zipExport: {
+              ...DEFAULT_GLOBAL_SETTINGS.zipExport,
+              ...(incoming.zipExport ?? {}),
+            },
           };
         } else {
           nextSettings = {
@@ -602,6 +606,10 @@ export function applyRulesBundleToFilters(
             treeSymbols: {
               ...nextSettings.treeSymbols,
               ...(incoming.treeSymbols ?? {}),
+            },
+            zipExport: {
+              ...nextSettings.zipExport,
+              ...(incoming.zipExport ?? {}),
             },
           };
         }
@@ -826,6 +834,10 @@ export function parseImportedProfilesJson(jsonText: string): PortableProfileItem
       treeSymbols: {
         ...DEFAULT_GLOBAL_SETTINGS.treeSymbols,
         ...(rawSettings.treeSymbols ?? {}),
+      },
+      zipExport: {
+        ...DEFAULT_GLOBAL_SETTINGS.zipExport,
+        ...(rawSettings.zipExport ?? {}),
       },
     };
 

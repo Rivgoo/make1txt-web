@@ -1,4 +1,5 @@
-﻿import type { FileNode, TreeSymbols } from '../types/file.types';
+import type { TreeSymbols } from '../types/file.types';
+import type { TreeNodeSnapshot } from '../types/zip-export.types';
 
 interface TreeOptions {
   includeIgnored: boolean;
@@ -7,13 +8,13 @@ interface TreeOptions {
   metaMap?: Record<string, string>;
 }
 
-export function generateTextTree(nodes: FileNode[], options: TreeOptions): string {
+export function generateTextTree(nodes: TreeNodeSnapshot[], options: TreeOptions): string {
   const { includeIgnored, symbols, showEmptyFolders, metaMap } = options;
-  
-  let validNodes = includeIgnored 
-    ? nodes 
-    : nodes.filter(n => n.isSelected && !n.isIgnored);
-    
+
+  let validNodes = includeIgnored
+    ? nodes
+    : nodes.filter((n) => n.isSelected && !n.isIgnored);
+
   if (validNodes.length === 0) return '';
 
   if (!showEmptyFolders) {
@@ -33,13 +34,13 @@ export function generateTextTree(nodes: FileNode[], options: TreeOptions): strin
       }
     }
 
-    validNodes = validNodes.filter(n => !n.isDirectory || dirHasFiles.has(n.id));
+    validNodes = validNodes.filter((n) => !n.isDirectory || dirHasFiles.has(n.id));
   }
 
   if (validNodes.length === 0) return '';
 
-  const childrenMap = new Map<string | null, FileNode[]>();
-  
+  const childrenMap = new Map<string | null, TreeNodeSnapshot[]>();
+
   for (const node of validNodes) {
     const parentId = node.parentId;
     if (!childrenMap.has(parentId)) {
@@ -61,13 +62,13 @@ export function generateTextTree(nodes: FileNode[], options: TreeOptions): strin
 
   function traverse(parentId: string | null, prefix: string, isAbsoluteRoot = false) {
     const children = childrenMap.get(parentId) || [];
-    
+
     for (let i = 0; i < children.length; i++) {
       const child = children[i];
       const isLast = i === children.length - 1;
-      
+
       const suffix = child.isDirectory ? '/' : '';
-      
+
       const isSkipped = child.isIgnored || !child.isSelected;
       const ignoredMark = isSkipped ? symbols.ignoredSuffix : '';
 
@@ -86,12 +87,13 @@ export function generateTextTree(nodes: FileNode[], options: TreeOptions): strin
         !isSkipped
           ? ' (full)'
           : '';
-      
+
       // Inject C# metadata into the tree structure if present
-      const metaString = (!child.isDirectory && metaMap && metaMap[child.relativePath]) 
-        ? metaMap[child.relativePath] 
-        : '';
-      
+      const metaString =
+        !child.isDirectory && metaMap && metaMap[child.relativePath]
+          ? metaMap[child.relativePath]
+          : '';
+
       if (isAbsoluteRoot) {
         output += `${child.name}${suffix}${ignoredMark}${structureOnlyMark}${fullOverrideMark}${metaString}\n`;
         if (child.isDirectory) {
@@ -100,7 +102,7 @@ export function generateTextTree(nodes: FileNode[], options: TreeOptions): strin
       } else {
         const pointer = isLast ? symbols.last : symbols.branch;
         output += `${prefix}${pointer}${child.name}${suffix}${ignoredMark}${structureOnlyMark}${fullOverrideMark}${metaString}\n`;
-        
+
         if (child.isDirectory) {
           const extension = isLast ? symbols.space : symbols.vertical;
           traverse(child.id, prefix + extension);

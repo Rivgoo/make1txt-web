@@ -2,16 +2,21 @@ import { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileStore } from '@/store/useFileStore';
 import { Button } from '@/shared/ui/Button/Button';
-import { 
-  IconCopy, IconDownload, IconAlertTriangle, IconEye, 
-  IconChevronUp, IconChevronDown, IconSettings, IconFileText, 
-  IconFolder, IconWeight, IconCpu, IconLetterCase 
+import {
+  IconCopy, IconDownload, IconAlertTriangle, IconEye,
+  IconChevronUp, IconChevronDown, IconSettings, IconFileText,
+  IconFolder, IconWeight, IconCpu, IconLetterCase
 } from '@tabler/icons-react';
 import { useToast } from '@/shared/context/useToast';
 import { formatFileSize, estimateTokenCount, countWords } from '@/core/utils/stats.utils';
-import { evaluateFileName, sanitizeFileName, executeDownload } from '@/core/utils/export.utils';
+import {
+  ensureFileExtension,
+  evaluateFileName,
+  executeDownload,
+} from '@/core/utils/export.utils';
+import { ZipResultViewer } from './ZipResultViewer';
 import './ResultViewer.css';
-  
+
 const MAX_PREVIEW_CHARS = 2_000_000;
 const TRIGGER_TRUNCATE_CHARS = 3_000_000;
 
@@ -57,9 +62,19 @@ async function copyTextReliably(text: string): Promise<void> {
 
 export function ResultViewer() {
   const { t } = useTranslation();
-  const { generatedText, globalSettings, sessionFileName, setSessionFileName, rootHandle, getStats } = useFileStore();
+  const {
+    generatedText,
+    generatedZip,
+    generatedResultFormat,
+    globalSettings,
+    sessionFileName,
+    setSessionFileName,
+    rootHandle,
+    syncProjectName,
+    getStats,
+  } = useFileStore();
   const { showToast } = useToast();
-  
+
   const [showFull, setShowFull] = useState(false);
   const [isCopying, setIsCopying] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
@@ -69,6 +84,7 @@ export function ResultViewer() {
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const isZipMode = generatedResultFormat === 'zip' && generatedZip !== null;
   const isOversized = (generatedText?.length ?? 0) > TRIGGER_TRUNCATE_CHARS;
 
   const displayText = useMemo(() => {
@@ -102,27 +118,35 @@ export function ResultViewer() {
 
   const baseFileName = useMemo(() => {
     const stats = getStats();
-    return evaluateFileName(globalSettings.fileNameTemplate, {
-      folder: rootHandle?.name || 'project',
-      filesCount: stats.selectedFiles,
-      sizeBytes: generatedText ? new Blob([generatedText]).size : 0
-    });
-  }, [globalSettings.fileNameTemplate, rootHandle?.name, generatedText, getStats]);
+    return evaluateFileName(
+      globalSettings.fileNameTemplate,
+      {
+        folder: rootHandle?.name || syncProjectName || 'project',
+        filesCount: stats.selectedFiles,
+        sizeBytes: generatedText ? new Blob([generatedText]).size : 0,
+      },
+      'txt',
+    );
+  }, [globalSettings.fileNameTemplate, rootHandle?.name, syncProjectName, generatedText, getStats]);
 
   useEffect(() => {
-    if (!sessionFileName && generatedText) {
+    if (!isZipMode && !sessionFileName && generatedText) {
       setSessionFileName(baseFileName);
     }
-  }, [baseFileName, sessionFileName, generatedText, setSessionFileName]);
+  }, [isZipMode, baseFileName, sessionFileName, generatedText, setSessionFileName]);
 
   const finalFileName = sessionFileName || baseFileName;
 
   const handleDownload = useCallback(async () => {
     if (!generatedText || isDownloading) return;
     setIsDownloading(true);
-    
+
     try {
-      await executeDownload(generatedText, finalFileName, globalSettings.saveStrategy);
+      await executeDownload(
+        generatedText,
+        ensureFileExtension(finalFileName, 'txt'),
+        globalSettings.saveStrategy,
+      );
       showToast('success', t('common.success'), t('generator.downloadSuccess'));
     } catch (err: unknown) {
       if (err instanceof Error && err.message === 'CANCELLED') {
@@ -141,17 +165,22 @@ export function ResultViewer() {
 
   const handleFileNameBlur = () => {
     if (sessionFileName) {
-      const clean = sanitizeFileName(sessionFileName);
-      setSessionFileName(clean.endsWith('.txt') ? clean : `${clean}.txt`);
+      setSessionFileName(ensureFileExtension(sessionFileName, 'txt'));
     }
   };
 
   const stats = useFileStore((s) => s.getStats)();
+
+  if (isZipMode) {
+    return <ZipResultViewer />;
+  }
+
   const sizeEstimateBytes = generatedText ? new Blob([generatedText]).size : 0;
   const wordCount = generatedText ? countWords(generatedText) : 0;
-  const tokenCount = stats.isExactTokens && stats.tokens > 0
-    ? stats.tokens
-    : estimateTokenCount(sizeEstimateBytes);
+  const tokenCount =
+    stats.isExactTokens && stats.tokens > 0
+      ? stats.tokens
+      : estimateTokenCount(sizeEstimateBytes);
   const totalSavedTok = stats.optimizationSavedTokens + stats.structureOnlySavedTokens;
 
   return (
@@ -164,9 +193,9 @@ export function ResultViewer() {
           <Button variant="primary" onClick={handleDownload} disabled={isDownloading} style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
             <IconDownload size={18} /> {isDownloading ? t('common.wait') : t('common.downloadTxt')}
           </Button>
-          <Button 
-            variant="primary" 
-            onClick={toggleExportPanel} 
+          <Button
+            variant="primary"
+            onClick={toggleExportPanel}
             style={{ borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: '1px solid rgba(255,255,255,0.2)', padding: '0 8px' }}
           >
             {isExportPanelOpen ? <IconChevronUp size={18} /> : <IconChevronDown size={18} />}
@@ -182,10 +211,10 @@ export function ResultViewer() {
                 <IconSettings size={18} color="var(--accent-primary)" />
                 {t('result.exportPanelTitle')}
               </span>
-              
+
               <div className="export-input-group">
                 <label>{t('result.finalFileName')}</label>
-                <input 
+                <input
                   className="export-input"
                   value={finalFileName}
                   onChange={handleFileNameChange}
@@ -208,7 +237,7 @@ export function ResultViewer() {
                 <IconFileText size={18} color="var(--accent-primary)" />
                 {t('result.exportStats')}
               </span>
-              
+
               <div className="export-stats-grid">
                 <div className="export-stat-card">
                   <span className="export-stat-label"><IconWeight size={14} /> {t('stats.size')}</span>
@@ -243,7 +272,7 @@ export function ResultViewer() {
           readOnly
           value={displayText}
         />
-        
+
         {isOversized && !showFull && (
           <div className="result-warning-banner">
             <h3>

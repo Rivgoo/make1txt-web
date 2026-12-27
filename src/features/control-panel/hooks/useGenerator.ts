@@ -1,8 +1,14 @@
-﻿import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFileStore } from '@/store/useFileStore';
 import { useToast } from '@/shared/context/useToast';
 import type { WorkerInput, WorkerOutput } from '@/core/types/worker.types';
+import type {
+  ExportFormat,
+  TreeNodeSnapshot,
+  ZipArchiveManifest,
+  ZipTreeGenerationInput,
+} from '@/core/types/zip-export.types';
 import { generateTextTree } from '@/core/utils/tree.utils';
 import { runBundleGeneration } from '@/core/services/BundleGeneratorEngine';
 
@@ -18,8 +24,12 @@ export function useGenerator() {
     nodes,
     globalSettings,
     localFilters,
+    rootHandle,
+    sourceMode,
+    syncProjectName,
     isRestoredFromProfile,
     setGeneratedText,
+    setGeneratedZip,
     setActiveTab,
   } = useFileStore();
   const { showToast } = useToast();
@@ -53,69 +63,100 @@ export function useGenerator() {
         ? treeString + fileContentText
         : fileContentText + treeString;
     },
-    [localFilters, globalSettings, nodes]
+    [localFilters, globalSettings, nodes],
   );
 
-  const startGeneration = useCallback(async () => {
-    const selectedFiles = nodes
-      .filter((n) => n.isSelected && !n.isIgnored && !n.isDirectory)
-      .map((n) => ({
-        handle: n.handle as FileSystemFileHandle | null,
-        path: n.relativePath,
-        content: n.content,
-        outputMode: n.outputMode,
-        csharpCompressionLevel: n.csharpCompressionLevel,
-      }));
+  const buildZipHelpers = useCallback((): {
+    rootName: string;
+    treeInput: ZipTreeGenerationInput;
+    emptyFolders: string[];
+  } => {
+    const rootNode = nodes.find((n) => n.depth === 0);
+    const rootName = rootHandle?.name || syncProjectName || rootNode?.name || 'project';
 
-    if (selectedFiles.length === 0) {
-      showToast('warning', t('common.warning'), t('generator.empty'));
-      return;
+    const snapshots: TreeNodeSnapshot[] = nodes.map((n) => ({
+      id: n.id,
+      name: n.name,
+      relativePath: n.relativePath,
+      isDirectory: n.isDirectory,
+      parentId: n.parentId,
+      isSelected: n.isSelected,
+      isIgnored: n.isIgnored,
+      outputMode: n.outputMode,
+      outputModeSource: n.outputModeSource,
+    }));
+
+    const emptyFolders: string[] = [];
+    if (globalSettings.zipExport.includeEmptyFolders) {
+      const dirsWithSelectedContent = new Set<string>();
+      const parentById = new Map<string, string | null>();
+      for (const n of nodes) {
+        parentById.set(n.id, n.parentId);
+      }
+      for (const n of nodes) {
+        if (!n.isDirectory && n.isSelected && !n.isIgnored && n.outputMode === 'full') {
+          let curr = n.parentId;
+          while (curr && !dirsWithSelectedContent.has(curr)) {
+            dirsWithSelectedContent.add(curr);
+            curr = parentById.get(curr) ?? null;
+          }
+        }
+      }
+      for (const n of nodes) {
+        if (
+          n.isDirectory &&
+          n.depth > 0 &&
+          n.isSelected &&
+          !n.isIgnored &&
+          n.outputMode === 'full' &&
+          !dirsWithSelectedContent.has(n.id)
+        ) {
+          emptyFolders.push(n.relativePath);
+        }
+      }
     }
 
-    setIsGenerating(true);
-    setProgress(0);
+    return {
+      rootName,
+      treeInput: {
+        generateTree: localFilters?.generateTree ?? true,
+        includeIgnored: localFilters?.treeIncludeIgnored ?? false,
+        showEmptyFolders: localFilters?.showEmptyFolders ?? false,
+        symbols: globalSettings.treeSymbols,
+        treeWrapper: globalSettings.treeWrapper,
+        nodes: snapshots,
+      },
+      emptyFolders,
+    };
+  }, [nodes, rootHandle?.name, syncProjectName, globalSettings, localFilters]);
 
-    const maxFileSizeBytes =
-      globalSettings.maxFileSizeKb > 0 ? globalSettings.maxFileSizeKb * 1024 : 0;
+  const startGeneration = useCallback(
+    async (formatOverride?: ExportFormat) => {
+      const activeFormat: ExportFormat = formatOverride ?? globalSettings.exportFormat ?? 'txt';
 
-    const enableCSharpAnalysis = localFilters?.enableCSharpAnalysis ?? true;
+      const selectedFiles = nodes
+        .filter((n) => n.isSelected && !n.isIgnored && !n.isDirectory)
+        .map((n) => ({
+          handle: n.handle as FileSystemFileHandle | null,
+          path: n.relativePath,
+          content: n.content,
+          outputMode: n.outputMode,
+          csharpCompressionLevel: n.csharpCompressionLevel,
+        }));
 
-    if (!isRestoredFromProfile) {
-      workerRef.current = new Worker(
-        new URL('@/core/workers/generator.worker.ts', import.meta.url),
-        { type: 'module' }
-      );
+      if (selectedFiles.length === 0) {
+        showToast('warning', t('common.warning'), t('generator.empty'));
+        return;
+      }
 
-      workerRef.current.onmessage = async (e: MessageEvent<WorkerOutput>) => {
-        const data = e.data;
+      setIsGenerating(true);
+      setProgress(0);
 
-        if (data.type === 'progress') {
-          setProgress(data.progress);
-        } else if (data.type === 'done') {
-          const fileContentText = await data.blob.text();
-          const finalText = assembleFinalText(fileContentText, data.metaMap);
-          setGeneratedText(finalText);
-          setActiveTab('result');
-          setIsGenerating(false);
-          setProgress(100);
-          showToast('success', t('common.success'), t('generator.done'));
-          workerRef.current?.terminate();
-          workerRef.current = null;
-        } else if (data.type === 'error') {
-          setIsGenerating(false);
-          showToast('error', t('common.error'), data.error);
-          workerRef.current?.terminate();
-          workerRef.current = null;
-        }
-      };
+      const maxFileSizeBytes =
+        globalSettings.maxFileSizeKb > 0 ? globalSettings.maxFileSizeKb * 1024 : 0;
 
-      workerRef.current.onerror = (err) => {
-        console.error('Worker error:', err);
-        setIsGenerating(false);
-        showToast('error', t('common.error'), t('generator.error'));
-        workerRef.current?.terminate();
-        workerRef.current = null;
-      };
+      const enableCSharpAnalysis = localFilters?.enableCSharpAnalysis ?? true;
+      const zipHelpers = activeFormat === 'zip' ? buildZipHelpers() : null;
 
       const payload: WorkerInput = {
         files: selectedFiles,
@@ -126,54 +167,114 @@ export function useGenerator() {
         isCSharpCompressionEnabled: localFilters?.isCSharpCompressionEnabled ?? false,
         csharpCompressionOptions: localFilters?.csharpCompressionOptions,
         enableCSharpAnalysis,
+        exportFormat: activeFormat,
+        ...(activeFormat === 'zip' && zipHelpers
+          ? {
+              zipSettings: globalSettings.zipExport,
+              rootName: zipHelpers.rootName,
+              sourceMode,
+              treeInput: zipHelpers.treeInput,
+              emptyFolders: zipHelpers.emptyFolders,
+            }
+          : {}),
       };
-      workerRef.current.postMessage(payload);
-    } else {
-      // Main-thread fallback for IndexedDB-restored profile handles
-      const controller = new AbortController();
-      abortControllerRef.current = controller;
 
-      try {
-        const { blob, metaMap } = await runBundleGeneration({
-          files: selectedFiles,
-          template: globalSettings.outputTemplate,
-          maxFileSizeBytes,
-          isOptimizationEnabled: localFilters?.isOptimizationEnabled ?? false,
-          optimizationRules: localFilters?.optimizationRules ?? [],
-          isCSharpCompressionEnabled: localFilters?.isCSharpCompressionEnabled ?? false,
-          csharpCompressionOptions: localFilters?.csharpCompressionOptions,
-          enableCSharpAnalysis,
-          signal: controller.signal,
-          onProgress: (p) => setProgress(p),
-          fileErrorTemplate: t('generator.fileError'),
-        });
+      const finishSuccess = async (
+        blob: Blob,
+        metaMap?: Record<string, string>,
+        zipManifest?: ZipArchiveManifest,
+      ) => {
+        if (activeFormat === 'zip' && zipManifest) {
+          setGeneratedZip({
+            blob,
+            manifest: zipManifest,
+            metaMap: metaMap ?? {},
+          });
+          setActiveTab('result');
+          setProgress(100);
+          showToast('success', t('common.success'), t('generator.zipDone'));
+        } else {
+          const fileContentText = await blob.text();
+          const finalText = assembleFinalText(fileContentText, metaMap);
+          setGeneratedText(finalText);
+          setActiveTab('result');
+          setProgress(100);
+          showToast('success', t('common.success'), t('generator.done'));
+        }
+      };
 
-        const fileContentText = await blob.text();
-        const finalText = assembleFinalText(fileContentText, metaMap);
-        setGeneratedText(finalText);
-        setActiveTab('result');
-        setProgress(100);
-        showToast('success', t('common.success'), t('generator.done'));
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        console.error('Generation error:', err);
-        showToast('error', t('common.error'), t('generator.error'));
-      } finally {
-        setIsGenerating(false);
-        abortControllerRef.current = null;
+      if (!isRestoredFromProfile) {
+        workerRef.current = new Worker(
+          new URL('@/core/workers/generator.worker.ts', import.meta.url),
+          { type: 'module' },
+        );
+
+        workerRef.current.onmessage = async (e: MessageEvent<WorkerOutput>) => {
+          const data = e.data;
+
+          if (data.type === 'progress') {
+            setProgress(data.progress);
+          } else if (data.type === 'done') {
+            await finishSuccess(data.blob, data.metaMap, data.zipManifest);
+            setIsGenerating(false);
+            workerRef.current?.terminate();
+            workerRef.current = null;
+          } else if (data.type === 'error') {
+            setIsGenerating(false);
+            showToast('error', t('common.error'), data.error);
+            workerRef.current?.terminate();
+            workerRef.current = null;
+          }
+        };
+
+        workerRef.current.onerror = (err) => {
+          console.error('Worker error:', err);
+          setIsGenerating(false);
+          showToast('error', t('common.error'), t('generator.error'));
+          workerRef.current?.terminate();
+          workerRef.current = null;
+        };
+
+        workerRef.current.postMessage(payload);
+      } else {
+        // Main-thread fallback for IndexedDB-restored profile handles
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+
+        try {
+          const { blob, metaMap, zipManifest } = await runBundleGeneration({
+            ...payload,
+            signal: controller.signal,
+            onProgress: (p) => setProgress(p),
+            fileErrorTemplate: t('generator.fileError'),
+          });
+
+          await finishSuccess(blob, metaMap, zipManifest);
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          console.error('Generation error:', err);
+          showToast('error', t('common.error'), t('generator.error'));
+        } finally {
+          setIsGenerating(false);
+          abortControllerRef.current = null;
+        }
       }
-    }
-  }, [
-    nodes,
-    globalSettings,
-    localFilters,
-    isRestoredFromProfile,
-    showToast,
-    setGeneratedText,
-    setActiveTab,
-    assembleFinalText,
-    t,
-  ]);
+    },
+    [
+      nodes,
+      globalSettings,
+      localFilters,
+      sourceMode,
+      isRestoredFromProfile,
+      showToast,
+      setGeneratedText,
+      setGeneratedZip,
+      setActiveTab,
+      assembleFinalText,
+      buildZipHelpers,
+      t,
+    ],
+  );
 
   return { isGenerating, progress, startGeneration, cancelGeneration };
 }

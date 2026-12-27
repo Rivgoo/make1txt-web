@@ -17,9 +17,8 @@ import {
   type ScopeEntry,
 } from '@/core/services/IgnoreService';
 import { buildExtMap, recompileAndRecalculate } from '../helpers/node.helper';
-import { saveGlobalSettings } from '../helpers/settings.helper';
+import { mergeGlobalSettings, saveGlobalSettings } from '../helpers/settings.helper';
 import { PREDEFINED_OPTIMIZATION_RULES } from '@/core/constants/optimization.constants';
-import { DEFAULT_GLOBAL_SETTINGS } from '../constants';
 import { IdeSyncService } from '@/core/services/IdeSyncService';
 import { reconcileFileTree } from '@/core/utils/reconcile.utils';
 import { pruneOrphanedOutputOverrides } from '@/core/utils/output-mode.utils';
@@ -39,6 +38,8 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
   isRestoredFromProfile: false,
   activeTab: 'tree',
   generatedText: null,
+  generatedZip: null,
+  generatedResultFormat: null,
   previewNode: null,
   sessionFileName: null,
   gitignoreSources: {},
@@ -49,7 +50,27 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
   needsRescanForFilterChanges: false,
 
   setActiveTab: (tab) => set({ activeTab: tab }),
-  setGeneratedText: (text) => set({ generatedText: text }),
+  setGeneratedText: (text) =>
+    set({
+      generatedText: text,
+      generatedZip: text !== null ? null : get().generatedZip,
+      generatedResultFormat: text !== null ? 'txt' : get().generatedZip ? 'zip' : null,
+      sessionFileName: text !== null ? null : get().sessionFileName,
+    }),
+  setGeneratedZip: (zip) =>
+    set({
+      generatedZip: zip,
+      generatedText: zip !== null ? null : get().generatedText,
+      generatedResultFormat: zip !== null ? 'zip' : get().generatedText ? 'txt' : null,
+      sessionFileName: zip !== null ? null : get().sessionFileName,
+    }),
+  clearGeneratedResult: () =>
+    set({
+      generatedText: null,
+      generatedZip: null,
+      generatedResultFormat: null,
+      sessionFileName: null,
+    }),
   setPreviewNode: (node) => set({ previewNode: node }),
   setSessionFileName: (name) => set({ sessionFileName: name }),
 
@@ -360,7 +381,11 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     set({
       isLoading: true,
       scannedFilesCount: 0,
+      activeTab: 'tree',
       previewNode: null,
+      generatedText: null,
+      generatedZip: null,
+      generatedResultFormat: null,
       sessionFileName: null,
       baseMetricsMap: {},
       optimizedMetricsMap: {},
@@ -541,7 +566,11 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     set({
       isLoading: true,
       scannedFilesCount: 0,
+      activeTab: 'tree',
       previewNode: null,
+      generatedText: null,
+      generatedZip: null,
+      generatedResultFormat: null,
       sessionFileName: null,
       abortController: controller,
       baseMetricsMap: {},
@@ -558,7 +587,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     try {
       let activeGlobalSettings = get().globalSettings;
       if (applyProfile) {
-        activeGlobalSettings = { ...DEFAULT_GLOBAL_SETTINGS, ...applyProfile.settings };
+        activeGlobalSettings = mergeGlobalSettings(applyProfile.settings);
         set({ globalSettings: activeGlobalSettings });
         saveGlobalSettings(activeGlobalSettings);
       }

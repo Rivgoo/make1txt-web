@@ -76,6 +76,87 @@
   color: var(--structure-only);
 }
 
+/* Output Format Segmented Control */
+.export-footer-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.export-format-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background-color: var(--bg-root);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.export-format-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  border-radius: calc(var(--radius-md) - 2px);
+  border: 1px solid transparent;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.export-format-option:hover:not(.is-active) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.export-format-option.is-active {
+  background-color: var(--bg-surface);
+  color: var(--accent-primary);
+  border-color: rgba(255, 122, 0, 0.45);
+}
+
+.zip-quick-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background-color: var(--bg-root);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.zip-quick-summary:hover {
+  border-color: var(--accent-primary);
+  background-color: var(--bg-surface);
+}
+
+.zip-quick-pill {
+  font-size: 0.68rem;
+  font-family: monospace;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  padding: 1px 6px;
+  border-radius: 3px;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zip-quick-pill.is-cyan {
+  color: var(--structure-only);
+  border-color: var(--structure-only-border);
+  background-color: var(--structure-only-bg);
+}
+
 .generate-btn {
   background: linear-gradient(135deg, var(--accent-primary), #d95a00);
   border: none;

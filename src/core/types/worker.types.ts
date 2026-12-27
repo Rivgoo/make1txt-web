@@ -1,9 +1,15 @@
-﻿import type { OptimizationRule } from './optimization.types';
+import type { OptimizationRule } from './optimization.types';
 import type { OutputMode } from './file.types';
 import type {
   CSharpCompressionLevel,
   CSharpCompressionOptions,
 } from './csharp-compression.types';
+import type {
+  ExportFormat,
+  ZipArchiveManifest,
+  ZipExportSettings,
+  ZipTreeGenerationInput,
+} from './zip-export.types';
 
 export interface GeneratorFileItem {
   handle: FileSystemFileHandle | null;
@@ -22,11 +28,23 @@ export interface WorkerInput {
   isCSharpCompressionEnabled?: boolean;
   csharpCompressionOptions?: CSharpCompressionOptions;
   enableCSharpAnalysis?: boolean;
+  /** Output mode ('txt' default for full backward compatibility). */
+  exportFormat?: ExportFormat;
+  /** ZIP export settings (required when exportFormat === 'zip'). */
+  zipSettings?: ZipExportSettings;
+  /** Workspace root folder name (used for rootLayout projection). */
+  rootName?: string;
+  /** Source mode to normalize browser-fs vs ide-sync relative paths. */
+  sourceMode?: 'browser-fs' | 'ide-sync';
+  /** Lightweight tree snapshot so Worker generates DIRECTORY_STRUCTURE.txt with C# meta. */
+  treeInput?: ZipTreeGenerationInput;
+  /** Selected empty directory relativePaths to emit if includeEmptyFolders is active. */
+  emptyFolders?: string[];
 }
 
 export type WorkerOutput =
   | { type: 'progress'; progress: number }
-  | { type: 'done'; blob: Blob; metaMap?: Record<string, string> }
+  | { type: 'done'; blob: Blob; metaMap?: Record<string, string>; zipManifest?: ZipArchiveManifest }
   | { type: 'error'; error: string };
 
 export interface BaseFileMetrics {

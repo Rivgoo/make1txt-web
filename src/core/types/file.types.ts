@@ -4,6 +4,7 @@ import type {
   CSharpCompressionOptions,
   HierarchicalOverrideSource,
 } from './csharp-compression.types';
+import type { ExportFormat, ZipExportSettings } from './zip-export.types';
 
 export interface FileSystemHandle {
   readonly kind: 'file' | 'directory';
@@ -138,6 +139,8 @@ export interface GlobalSettings {
   treeSymbols: TreeSymbols;
   saveStrategy: SaveStrategy;
   fileNameTemplate: string;
+  exportFormat: ExportFormat;
+  zipExport: ZipExportSettings;
 }
 
 export interface CustomPattern {

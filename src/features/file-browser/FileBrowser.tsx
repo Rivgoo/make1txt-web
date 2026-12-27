@@ -6,7 +6,7 @@ import {
   IconSquareRoundedX, IconArrowsSort, IconAbc, IconWeight,
   IconCpu, IconBan, IconSortAscendingLetters, IconSortDescendingLetters,
   IconCodeAsterix, IconFilter, IconFolders, IconBrandGithub, IconRefresh,
-  IconBinaryTree, IconX, IconClick, IconBrush, IconEyeOff, IconAlertTriangle
+  IconBinaryTree, IconX, IconClick, IconBrush, IconEyeOff, IconAlertTriangle, IconFileZip
 } from '@tabler/icons-react';
 import { Button } from '@/shared/ui/Button/Button';
 import { VirtualList } from '@/shared/ui/VirtualList/VirtualList';
@@ -71,7 +71,8 @@ export function FileBrowser() {
   const {
     nodes, isLoading, isResyncing, scannedFilesCount, loadDirectory, resyncWorkspace,
     cancelDirectoryLoad, toggleExpand, toggleSelection, activeTab, setActiveTab,
-    generatedText, selectAll, deselectAll, previewNode, setPreviewNode, localFilters,
+    generatedText, generatedZip, generatedResultFormat, selectAll, deselectAll,
+    previewNode, setPreviewNode, localFilters,
     globalSettings, updateGlobalSettings, prunedScanEntries, scanErrors,
     needsRescanForFilterChanges, baseMetricsMap, optimizedMetricsMap,
     appliedOptimizationHash, appliedOptimizationRules, toggleNodeOutputMode,
@@ -611,9 +612,11 @@ export function FileBrowser() {
           <button
             className={`browser-tab ${activeTab === 'result' ? 'active' : ''}`}
             onClick={() => setActiveTab('result')}
-            disabled={!generatedText}
+            disabled={!generatedText && !generatedZip}
           >
-            <IconCode size={18} /> {t('browser.tabResult')}
+            {generatedResultFormat === 'zip' ? <IconFileZip size={18} /> : <IconCode size={18} />}
+            {t('browser.tabResult')}
+            {generatedResultFormat === 'zip' && ' (.zip)'}
           </button>
         </div>
 

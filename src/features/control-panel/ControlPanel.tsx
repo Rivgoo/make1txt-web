@@ -1,15 +1,17 @@
-﻿import { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { 
-  IconDeviceFloppy, IconSquareX, IconSettings, 
-  IconChevronDown, IconChevronRight, IconFiles, 
+import {
+  IconDeviceFloppy, IconSquareX, IconSettings,
+  IconChevronDown, IconChevronRight, IconFiles,
   IconWeight, IconLetterCase, IconCpu, IconSparkles,
-  IconAdjustments, IconWand, IconFolderOpen
+  IconAdjustments, IconWand, IconFolderOpen,
+  IconFileText, IconFileZip
 } from '@tabler/icons-react';
 import { Button } from '@/shared/ui/Button/Button';
 import { useFileStore } from '@/store/useFileStore';
 import { formatFileSize, isMeaningfullyOptimized } from '@/core/utils/stats.utils';
 import { useToast } from '@/shared/context/useToast';
+import type { ExportFormat } from '@/core/types/zip-export.types';
 import { QuickSettings } from './components/QuickSettings';
 import { AdvancedSettingsModal } from './components/AdvancedSettingsModal';
 import { ProfilesModal } from './components/ProfilesModal';
@@ -23,21 +25,23 @@ export function ControlPanel() {
   const { t } = useTranslation();
   const [isProfilesOpen, setIsProfilesOpen] = useState(false);
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
-  
+
   const [isStatsExpanded, setIsStatsExpanded] = useState(() => {
     const cached = localStorage.getItem('make1txt_statsExpanded');
     return cached !== 'false';
   });
 
   const { isGenerating, progress, startGeneration, cancelGeneration } = useGenerator();
-  const { 
-    fetchProfiles, getStats, isLoading, isTokenizing, tokenizationProgress, 
-    localFilters, globalSettings, nodes, loadDirectory, checkProfileChanges, 
-    hasUnsavedProfileChanges, saveActiveProfileChanges, appliedOptimizationHash
+  const {
+    fetchProfiles, getStats, isLoading, isTokenizing, tokenizationProgress,
+    localFilters, globalSettings, updateGlobalSettings, nodes, loadDirectory,
+    checkProfileChanges, hasUnsavedProfileChanges, saveActiveProfileChanges,
+    appliedOptimizationHash
   } = useFileStore();
-  
+
   const { showToast } = useToast();
   const stats = getStats();
+  const activeFormat: ExportFormat = globalSettings.exportFormat ?? 'txt';
 
   useEffect(() => {
     if (!isLoading && !isTokenizing) {
@@ -47,7 +51,7 @@ export function ControlPanel() {
 
   useHotkey('enter', true, () => {
     if (!isGenerating && stats.selectedFiles > 0 && !isLoading) {
-      startGeneration();
+      void startGeneration();
     }
   });
 
@@ -55,6 +59,11 @@ export function ControlPanel() {
     const newVal = !isStatsExpanded;
     setIsStatsExpanded(newVal);
     localStorage.setItem('make1txt_statsExpanded', newVal.toString());
+  };
+
+  const handleFormatSwitch = (format: ExportFormat) => {
+    if (format === activeFormat || isGenerating) return;
+    updateGlobalSettings({ exportFormat: format });
   };
 
   const handleOpenProfiles = async () => {
@@ -105,7 +114,7 @@ export function ControlPanel() {
       stats.totalSizeBytes,
       stats.totalOptimizedBytes,
       stats.baseTokens,
-      stats.tokens
+      stats.tokens,
     );
   const hasStructureSavings = stats.structureOnlyFiles > 0;
   const savedTokens = stats.baseTokens - stats.tokens;
@@ -116,9 +125,12 @@ export function ControlPanel() {
     stats.csharpLevelCounts.skeleton +
     stats.csharpLevelCounts.contract;
 
-  // Don't show save button while scanning/tokenizing
   const shouldShowSaveButton = hasUnsavedProfileChanges && !isLoading && !isTokenizing;
   const isEmptyState = nodes.length === 0 && !isLoading;
+
+  const zipCfg = globalSettings.zipExport;
+  const zipCompBadge =
+    zipCfg.compressionLevel === 0 ? 'STORE' : `DEFLATE L${zipCfg.compressionLevel}`;
 
   return (
     <aside className="panel-right">
@@ -169,22 +181,22 @@ export function ControlPanel() {
               </Button>
             </div>
           </header>
-          
+
           <main className="panel-content">
             <QuickSettings />
 
             <div>
               <div className="stats-header" onClick={toggleStats}>
                 <div className="stats-header-title">
-                  {isStatsExpanded ? <IconChevronDown size={18}/> : <IconChevronRight size={18}/>}
+                  {isStatsExpanded ? <IconChevronDown size={18} /> : <IconChevronRight size={18} />}
                   {t('stats.title')}
                 </div>
               </div>
-              
+
               {isStatsExpanded && (
                 <div className="stats-grid">
                   <div className="stat-box">
-                    <span className="stat-label"><IconFiles size={14}/> {t('stats.selected')}</span>
+                    <span className="stat-label"><IconFiles size={14} /> {t('stats.selected')}</span>
                     <span className="stat-value">{stats.selectedFiles} <small>/ {stats.totalFiles}</small></span>
                     {hasStructureSavings && (
                       <span className="stat-subtext">
@@ -193,7 +205,7 @@ export function ControlPanel() {
                     )}
                   </div>
                   <div className="stat-box">
-                    <span className="stat-label"><IconWeight size={14}/> {t('stats.size')}</span>
+                    <span className="stat-label"><IconWeight size={14} /> {t('stats.size')}</span>
                     <span className="stat-value">{formatFileSize(stats.totalOptimizedBytes)}</span>
                     {hasStructureSavings && (
                       <span className="stat-subtext stat-cyan">
@@ -201,24 +213,24 @@ export function ControlPanel() {
                       </span>
                     )}
                   </div>
-                  
+
                   {hasSavings && (
                     <div className="stat-box">
-                      <span className="stat-label"><IconWand size={14}/> {t('optimization.saved')}</span>
+                      <span className="stat-label"><IconWand size={14} /> {t('optimization.saved')}</span>
                       <span className="stat-value success">
                         -{formatFileSize(stats.totalSizeBytes - stats.totalOptimizedBytes)}
                       </span>
                     </div>
                   )}
-                  
+
                   <div className="stat-box">
-                    <span className="stat-label"><IconLetterCase size={14}/> {t('stats.words')}</span>
+                    <span className="stat-label"><IconLetterCase size={14} /> {t('stats.words')}</span>
                     <span className="stat-value">{stats.totalWords.toLocaleString()}</span>
                   </div>
 
                   <div className="stat-box">
                     <span className="stat-label" data-tooltip={stats.isExactTokens ? t('stats.exact') : t('stats.estimated')} data-tooltip-pos="top">
-                      <IconCpu size={14}/> {t('stats.tokens')} {isTokenizing && `(${tokenizationProgress}%)`}
+                      <IconCpu size={14} /> {t('stats.tokens')} {isTokenizing && `(${tokenizationProgress}%)`}
                     </span>
                     <div style={{ display: 'flex', flexDirection: 'column' }}>
                       <span className="stat-value accent">
@@ -234,7 +246,7 @@ export function ControlPanel() {
 
                   {(hasSavings || hasStructureSavings) && (
                     <div className="stat-box">
-                      <span className="stat-label"><IconWand size={14}/> {t('optimization.tokensSaved')}</span>
+                      <span className="stat-label"><IconWand size={14} /> {t('optimization.tokensSaved')}</span>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         {hasSavings && (
                           <span className={`stat-value ${savedTokens >= 0 ? 'success' : 'warning'}`}>
@@ -279,7 +291,6 @@ export function ControlPanel() {
                       </div>
                     </div>
                   )}
-
                 </div>
               )}
             </div>
@@ -289,7 +300,7 @@ export function ControlPanel() {
             {isGenerating ? (
               <div className="progress-container">
                 <div className="progress-info">
-                  <span>{t('panel.generating')}</span>
+                  <span>{activeFormat === 'zip' ? t('panel.generatingZip') : t('panel.generating')}</span>
                   <span>{t('panel.progress').replace('{{percent}}', progress.toString())}</span>
                 </div>
                 <div className="progress-track">
@@ -300,15 +311,57 @@ export function ControlPanel() {
                 </Button>
               </div>
             ) : (
-              <button 
-                className="generate-btn"
-                disabled={stats.selectedFiles === 0 || isLoading}
-                onClick={startGeneration}
-                title="Ctrl+Enter"
-              >
-                <IconSparkles size={20} />
-                {t('panel.generateResult')}
-              </button>
+              <div className="export-footer-stack">
+                <div className="export-format-switch" role="radiogroup" aria-label={t('zip.outputFormatLabel')}>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={activeFormat === 'txt'}
+                    className={`export-format-option ${activeFormat === 'txt' ? 'is-active' : ''}`}
+                    onClick={() => handleFormatSwitch('txt')}
+                  >
+                    <IconFileText size={16} />
+                    <span>{t('zip.modeTxt')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={activeFormat === 'zip'}
+                    className={`export-format-option ${activeFormat === 'zip' ? 'is-active' : ''}`}
+                    onClick={() => handleFormatSwitch('zip')}
+                  >
+                    <IconFileZip size={16} />
+                    <span>{t('zip.modeZip')}</span>
+                  </button>
+                </div>
+
+                {activeFormat === 'zip' && (
+                  <button
+                    type="button"
+                    className="zip-quick-summary"
+                    onClick={() => setIsAdvancedOpen(true)}
+                    title={t('zip.configureHint')}
+                  >
+                    <span className="zip-quick-pill">{zipCompBadge}</span>
+                    {zipCfg.includeStructureFile && (localFilters?.generateTree ?? true) && (
+                      <span className="zip-quick-pill is-cyan">{zipCfg.structureFileName}</span>
+                    )}
+                    <span className="zip-quick-pill">
+                      {zipCfg.applyOptimizations ? t('zip.pillProcessed') : t('zip.pillRaw')}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  className={`generate-btn ${activeFormat === 'zip' ? 'is-zip' : ''}`}
+                  disabled={stats.selectedFiles === 0 || isLoading}
+                  onClick={() => void startGeneration()}
+                  title="Ctrl+Enter"
+                >
+                  {activeFormat === 'zip' ? <IconFileZip size={20} /> : <IconSparkles size={20} />}
+                  {activeFormat === 'zip' ? t('panel.generateZip') : t('panel.generateResult')}
+                </button>
+              </div>
             )}
           </footer>
         </>

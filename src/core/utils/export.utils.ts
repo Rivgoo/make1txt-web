@@ -1,5 +1,6 @@
 import { formatFileSize } from './stats.utils';
 import type { SaveStrategy } from '../types/file.types';
+import type { ExportFormat } from '../types/zip-export.types';
 
 export interface FileNameContext {
   folder: string;
@@ -28,7 +29,7 @@ export function sanitizeFileName(name: string): string {
 
 function parseTimestamp(format: string): string {
   const now = new Date();
-  
+
   const map: Record<string, string> = {
     YYYY: String(now.getFullYear()),
     YY: String(now.getFullYear()).slice(-2),
@@ -47,7 +48,28 @@ function parseTimestamp(format: string): string {
   return result;
 }
 
-export function evaluateFileName(template: string, ctx: FileNameContext): string {
+export function ensureFileExtension(fileName: string, extension: ExportFormat): string {
+  const clean = sanitizeFileName(fileName);
+  const targetExt = `.${extension}`;
+  const lower = clean.toLowerCase();
+
+  if (lower.endsWith(targetExt)) {
+    return clean;
+  }
+  if (extension === 'zip' && lower.endsWith('.txt')) {
+    return `${clean.slice(0, -4)}.zip`;
+  }
+  if (extension === 'txt' && lower.endsWith('.zip')) {
+    return `${clean.slice(0, -4)}.txt`;
+  }
+  return `${clean}${targetExt}`;
+}
+
+export function evaluateFileName(
+  template: string,
+  ctx: FileNameContext,
+  extension: ExportFormat = 'txt',
+): string {
   const now = new Date();
   const defaultDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const defaultTime = `${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}-${String(now.getSeconds()).padStart(2, '0')}`;
@@ -59,28 +81,29 @@ export function evaluateFileName(template: string, ctx: FileNameContext): string
     .replace(/\{\{date\}\}/g, defaultDate)
     .replace(/\{\{time\}\}/g, defaultTime);
 
-  result = result.replace(/\{\{timestamp:([^}]+)\}\}/g, (_, format) => {
+  result = result.replace(/\{\{timestamp:([^}]+)\}\}/g, (_, format: string) => {
     return parseTimestamp(format);
   });
 
-  if (!result.toLowerCase().endsWith('.txt')) {
-    result += '.txt';
-  }
-
-  return sanitizeFileName(result);
+  return ensureFileExtension(result, extension);
 }
 
-export async function executeDownload(text: string, fileName: string, strategy: SaveStrategy): Promise<void> {
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+export async function executeBlobDownload(
+  blob: Blob,
+  fileName: string,
+  strategy: SaveStrategy,
+  format: ExportFormat = 'txt',
+): Promise<void> {
+  const pickerTypes =
+    format === 'zip'
+      ? [{ description: 'ZIP Archive', accept: { 'application/zip': ['.zip'] } }]
+      : [{ description: 'Text Files', accept: { 'text/plain': ['.txt'] } }];
 
   if (strategy === 'ask' && 'showSaveFilePicker' in window) {
     try {
       const handle = await window.showSaveFilePicker({
         suggestedName: fileName,
-        types: [{
-          description: 'Text Files',
-          accept: { 'text/plain': ['.txt'] },
-        }],
+        types: pickerTypes,
       });
       const writable = await handle.createWritable();
       await writable.write(blob);
@@ -102,4 +125,13 @@ export async function executeDownload(text: string, fileName: string, strategy: 
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+export async function executeDownload(
+  text: string,
+  fileName: string,
+  strategy: SaveStrategy,
+): Promise<void> {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  await executeBlobDownload(blob, fileName, strategy, 'txt');
 }
