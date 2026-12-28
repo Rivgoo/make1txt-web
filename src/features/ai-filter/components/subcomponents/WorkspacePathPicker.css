@@ -1,0 +1,198 @@
+.ai-picker-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background-color: rgba(10, 10, 10, 0.80);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-md);
+  backdrop-filter: blur(2px);
+}
+
+.ai-picker-dialog {
+  width: min(680px, 100%);
+  max-height: min(560px, 100%);
+  background-color: var(--bg-panel);
+  border: 1px solid var(--ai-primary-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ai-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: 10px var(--spacing-md);
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.ai-picker-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ai-picker-search-bar {
+  padding: 10px var(--spacing-md);
+  border-bottom: 1px solid var(--border-color);
+  background-color: var(--bg-panel);
+  flex-shrink: 0;
+}
+
+.ai-picker-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.ai-picker-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.ai-picker-search-input {
+  width: 100%;
+  padding: 8px 10px 8px 34px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-root);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  outline: none;
+}
+
+.ai-picker-search-input:focus {
+  border-color: var(--ai-primary);
+}
+
+.ai-picker-list {
+  flex: 1;
+  min-height: 200px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background-color: var(--bg-root);
+}
+
+.ai-picker-empty {
+  padding: var(--spacing-xl);
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.ai-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font-size: 0.8rem;
+  transition: background-color 0.12s;
+}
+
+.ai-picker-row:hover,
+.ai-picker-row.is-highlighted {
+  background-color: var(--bg-hover);
+}
+
+.ai-picker-row.is-selected {
+  background-color: var(--ai-primary-bg);
+  border-color: var(--ai-primary-border);
+}
+
+.ai-picker-row-check {
+  accent-color: var(--ai-primary-solid);
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.ai-picker-row-icon {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ai-picker-row.is-dir .ai-picker-row-icon {
+  color: var(--ai-primary);
+}
+
+.ai-picker-row-path {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-picker-row-count {
+  font-size: 0.7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ai-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  padding: 10px var(--spacing-md);
+  background-color: var(--bg-surface);
+  border-top: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.ai-picker-selected-info {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.ai-picker-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-picker-confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--ai-primary-solid);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.ai-picker-confirm-btn:hover:not(:disabled) {
+  background-color: var(--ai-primary-solid-hover);
+}
+
+.ai-picker-confirm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

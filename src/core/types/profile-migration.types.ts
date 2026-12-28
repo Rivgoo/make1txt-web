@@ -21,6 +21,7 @@ export interface PathRebaseSummary {
   rebasedCSharpOverrides: number;
   rebasedExactPatterns: number;
   rebasedGlobPatterns: number;
+  rebasedAiFilterRules?: number;
 }
 
 export interface MigrationCompatibilityReport {
@@ -38,7 +39,8 @@ export type RuleCategoryKey =
   | 'outputModeOverrides'
   | 'optimizationRules'
   | 'csharpCompression'
-  | 'viewAndTreeToggles';
+  | 'viewAndTreeToggles'
+  | 'aiFilterRules';
 
 export const ALL_RULE_CATEGORIES: RuleCategoryKey[] = [
   'globalSettings',
@@ -48,6 +50,7 @@ export const ALL_RULE_CATEGORIES: RuleCategoryKey[] = [
   'optimizationRules',
   'csharpCompression',
   'viewAndTreeToggles',
+  'aiFilterRules',
 ];
 
 export type RuleImportStrategy = 'replace' | 'merge';

@@ -21,6 +21,9 @@ export function mergeGlobalSettings(
 }
 
 export function loadGlobalSettings(): GlobalSettings {
+  if (typeof localStorage === 'undefined') {
+    return DEFAULT_GLOBAL_SETTINGS;
+  }
   const cached = localStorage.getItem('make1txt_globalSettings');
   if (!cached) return DEFAULT_GLOBAL_SETTINGS;
 
@@ -32,5 +35,6 @@ export function loadGlobalSettings(): GlobalSettings {
 }
 
 export function saveGlobalSettings(settings: GlobalSettings): void {
+  if (typeof localStorage === 'undefined') return;
   localStorage.setItem('make1txt_globalSettings', JSON.stringify(settings));
 }

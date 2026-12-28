@@ -28,12 +28,64 @@ import { mergeGlobalSettings, saveGlobalSettings } from '../helpers/settings.hel
 import { PREDEFINED_OPTIMIZATION_RULES } from '@/core/constants/optimization.constants';
 import { computeOptimizationHash } from '@/core/utils/optimization.utils';
 import { DEFAULT_CSHARP_COMPRESSION_OPTIONS } from '@/core/constants/csharp-compression.constants';
+import {
+  DEFAULT_AI_DISPOSITION_POLICY,
+  type AiReviewLeaning,
+  type CompiledRuleMeta,
+} from '@/core/ai/domain/models/curation.types';
+import type { SavedAiFilterState } from '@/core/ai/domain/models/session.types';
+import { buildCompiledRuleSetFromSavedState } from './ai-filter.slice';
+
+/**
+ * Extracts a strictly secret-free portable AI filter rule snapshot from live store state.
+ * Never touches WebCryptoKeyVault or API keys.
+ */
+function snapshotCurrentAiFilterState(
+  state: FileStore,
+): SavedAiFilterState | undefined {
+  const compiled = state.aiCompiledRuleSet;
+  if (!compiled) return undefined;
+
+  const ruleReasons: Record<string, string> = {};
+  const reviewLeanings: Record<string, AiReviewLeaning> = {};
+  for (const [path, meta] of Object.entries(compiled.ruleMetadataMap)) {
+    if (meta.reason) ruleReasons[path] = meta.reason;
+    if (meta.leaning) reviewLeanings[path] = meta.leaning;
+  }
+
+  const rawBrief = state.activeAiSession?.taskBrief.rawText.trim();
+  const taskSummary = rawBrief
+    ? rawBrief.length > 140
+      ? `${rawBrief.slice(0, 137)}...`
+      : rawBrief
+    : (state.aiRestoredTaskSummary ?? undefined);
+  const modelId =
+    state.activeAiSession?.modelId ?? state.aiRestoredModelId ?? undefined;
+
+  return {
+    isActive: state.isAiFilterActive,
+    defaultVerdict: compiled.defaultVerdict,
+    ruleMap: { ...compiled.ruleMap },
+    ruleReasons,
+    reviewLeanings,
+    userOverrides: { ...state.aiUserOverrides },
+    dispositionPolicy: {
+      ...DEFAULT_AI_DISPOSITION_POLICY,
+      ...state.aiDispositionPolicy,
+    },
+    showAiExcludedInTree: state.showAiExcludedInTree,
+    ...(taskSummary ? { taskSummary } : {}),
+    ...(modelId ? { modelId } : {}),
+  };
+}
 
 function snapshotCurrentLocalFilters(state: FileStore): SavedLocalFilters {
   const { localFilters } = state;
   const hiddenExtensions = Object.entries(localFilters.extensions)
     .filter(([, stat]) => !stat.isActive)
     .map(([ext]) => ext);
+
+  const aiFilterState = snapshotCurrentAiFilterState(state);
 
   return {
     hiddenExtensions,
@@ -51,6 +103,7 @@ function snapshotCurrentLocalFilters(state: FileStore): SavedLocalFilters {
     defaultCSharpCompressionLevel: localFilters.defaultCSharpCompressionLevel,
     csharpCompressionOverrides: localFilters.csharpCompressionOverrides ?? {},
     csharpCompressionOptions: localFilters.csharpCompressionOptions,
+    ...(aiFilterState ? { aiFilterState } : {}),
   };
 }
 
@@ -107,8 +160,56 @@ function applySettingsAndFiltersToWorkspace(
       },
     };
 
-    const tempState = { ...state, globalSettings: mergedSettings, localFilters: newLocalFilters };
+    const currentAiSnap = snapshotCurrentAiFilterState(state);
+    const incomingAi = savedFilters.aiFilterState;
+    const aiChanged =
+      JSON.stringify(currentAiSnap ?? null) !== JSON.stringify(incomingAi ?? null);
+
+    let aiPatch: Partial<FileStore> = {};
+    if (aiChanged) {
+      if (incomingAi) {
+        const activeFilePaths = state.nodes
+          .filter((n) => !n.isDirectory && n.depth > 0)
+          .map((n) => n.relativePath);
+        aiPatch = {
+          isAiFilterActive: incomingAi.isActive,
+          activeAiSession: null,
+          aiCompiledRuleSet: buildCompiledRuleSetFromSavedState(
+            incomingAi,
+            activeFilePaths,
+          ),
+          aiDispositionPolicy: {
+            ...DEFAULT_AI_DISPOSITION_POLICY,
+            ...incomingAi.dispositionPolicy,
+          },
+          aiUserOverrides: { ...incomingAi.userOverrides },
+          showAiExcludedInTree: incomingAi.showAiExcludedInTree ?? true,
+          aiRestoredTaskSummary: incomingAi.taskSummary ?? null,
+          aiRestoredModelId: incomingAi.modelId ?? null,
+        };
+      } else {
+        aiPatch = {
+          isAiFilterActive: false,
+          activeAiSession: null,
+          aiCompiledRuleSet: null,
+          aiDispositionPolicy: { ...DEFAULT_AI_DISPOSITION_POLICY },
+          aiUserOverrides: {},
+          showAiExcludedInTree: true,
+          aiRestoredTaskSummary: null,
+          aiRestoredModelId: null,
+        };
+      }
+    }
+
+    const tempState: FileStore = {
+      ...state,
+      ...aiPatch,
+      globalSettings: mergedSettings,
+      localFilters: newLocalFilters,
+    };
+
     return {
+      ...aiPatch,
       globalSettings: mergedSettings,
       localFilters: newLocalFilters,
       appliedOptimizationHash: optEnabled ? computeOptimizationHash(true, optRules) : 'none',
@@ -644,6 +745,32 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
         (p) => !(p.matchType === 'exact' && orphanedSet.has(p.pattern)),
       );
 
+      const nextAiUserOverrides = Object.fromEntries(
+        Object.entries(state.aiUserOverrides).filter(([k]) => !orphanedSet.has(k)),
+      );
+
+      let nextAiCompiled = state.aiCompiledRuleSet;
+      if (nextAiCompiled) {
+        const prunedRuleMap = Object.fromEntries(
+          Object.entries(nextAiCompiled.ruleMap).filter(([k]) => !orphanedSet.has(k)),
+        );
+        const prunedMetaMap: Record<string, CompiledRuleMeta> = {};
+        for (const k of Object.keys(prunedRuleMap)) {
+          if (nextAiCompiled.ruleMetadataMap[k]) {
+            prunedMetaMap[k] = nextAiCompiled.ruleMetadataMap[k];
+          }
+        }
+        nextAiCompiled = {
+          ...nextAiCompiled,
+          ruleMap: prunedRuleMap,
+          ruleMetadataMap: prunedMetaMap,
+          diagnostics: {
+            ...nextAiCompiled.diagnostics,
+            canonicalRuleCount: Object.keys(prunedRuleMap).length,
+          },
+        };
+      }
+
       const newLocalFilters = {
         ...state.localFilters,
         outputModeOverrides: nextOutputOverrides,
@@ -651,9 +778,16 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
         customPatterns: nextPatterns,
       };
 
-      const tempState = { ...state, localFilters: newLocalFilters };
+      const tempState: FileStore = {
+        ...state,
+        localFilters: newLocalFilters,
+        aiCompiledRuleSet: nextAiCompiled,
+        aiUserOverrides: nextAiUserOverrides,
+      };
       return {
         localFilters: newLocalFilters,
+        aiCompiledRuleSet: nextAiCompiled,
+        aiUserOverrides: nextAiUserOverrides,
         lastMigrationReport: null,
         ...recompileAndRecalculate(tempState),
       };
@@ -690,7 +824,7 @@ export const createProfilesSlice: StateCreator<FileStore, [], [], ProfilesSlice>
 
     const currentSavedFilters = snapshotCurrentLocalFilters(get());
 
-    const snapshotFilters = {
+    const snapshotFilters: SavedLocalFilters = {
       ...activeProfileSnapshot.localFilters,
       outputModeOverrides: activeProfileSnapshot.localFilters.outputModeOverrides ?? {},
       isCSharpCompressionEnabled:

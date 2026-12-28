@@ -8,6 +8,15 @@ import type {
 import type { CSharpCompressionLevel } from '../types/csharp-compression.types';
 import type { OptimizationRule, RuleCategory } from '../types/optimization.types';
 import {
+  DEFAULT_AI_DISPOSITION_POLICY,
+  type AiDispositionPolicy,
+  type AiExcludeDisposition,
+  type AiReviewDisposition,
+  type AiReviewLeaning,
+  type AiVerdictTier,
+} from '../ai/domain/models/curation.types';
+import type { SavedAiFilterState } from '../ai/domain/models/session.types';
+import {
   ALL_RULE_CATEGORIES,
   type MigrationCompatibilityReport,
   type PathRebaseSummary,
@@ -29,6 +38,17 @@ const VALID_CS_LEVELS = new Set<CSharpCompressionLevel>([
   'compact',
   'skeleton',
   'contract',
+]);
+const VALID_AI_VERDICTS = new Set<AiVerdictTier>(['keep', 'review', 'exclude']);
+const VALID_AI_LEANINGS = new Set<AiReviewLeaning>(['likely_keep', 'likely_exclude']);
+const VALID_AI_EXCL_DISP = new Set<AiExcludeDisposition>([
+  'exclude_from_selection',
+  'demote_to_meta_only',
+]);
+const VALID_AI_REVIEW_DISP = new Set<AiReviewDisposition>([
+  'keep_full',
+  'demote_to_meta_only',
+  'exclude_from_selection',
 ]);
 
 function normalizePosixSlashes(raw: string): string {
@@ -123,6 +143,73 @@ function transformGlobPatternPrefix(
   return { pattern, changed: false };
 }
 
+function mapRecordKeys<T>(
+  record: Readonly<Record<string, T>>,
+  transformKey: (key: string) => string,
+): { mapped: Record<string, T>; changedCount: number } {
+  const mapped: Record<string, T> = {};
+  let changedCount = 0;
+  for (const [k, v] of Object.entries(record)) {
+    const nextKey = transformKey(k);
+    if (nextKey !== k) changedCount++;
+    mapped[nextKey] = v;
+  }
+  return { mapped, changedCount };
+}
+
+function canonicalizeSavedAiFilterState(
+  aiState: SavedAiFilterState,
+  rootName: string | null,
+): SavedAiFilterState {
+  const strip = (k: string) => stripRootPrefix(k, rootName);
+  return {
+    isActive: aiState.isActive,
+    defaultVerdict: aiState.defaultVerdict,
+    ruleMap: mapRecordKeys(aiState.ruleMap ?? {}, strip).mapped,
+    ruleReasons: mapRecordKeys(aiState.ruleReasons ?? {}, strip).mapped,
+    reviewLeanings: mapRecordKeys(aiState.reviewLeanings ?? {}, strip).mapped,
+    userOverrides: mapRecordKeys(aiState.userOverrides ?? {}, strip).mapped,
+    dispositionPolicy: {
+      ...DEFAULT_AI_DISPOSITION_POLICY,
+      ...(aiState.dispositionPolicy ?? {}),
+    },
+    showAiExcludedInTree: aiState.showAiExcludedInTree ?? true,
+    ...(aiState.taskSummary ? { taskSummary: aiState.taskSummary } : {}),
+    ...(aiState.modelId ? { modelId: aiState.modelId } : {}),
+  };
+}
+
+function rebaseSavedAiFilterState(
+  aiState: SavedAiFilterState,
+  oldRoot: string | null,
+  newRoot: string,
+): { state: SavedAiFilterState; rebasedCount: number } {
+  const rebase = (k: string) => rebasePath(k, oldRoot, newRoot);
+  const ruleMapRes = mapRecordKeys(aiState.ruleMap ?? {}, rebase);
+  const reasonsRes = mapRecordKeys(aiState.ruleReasons ?? {}, rebase);
+  const leaningsRes = mapRecordKeys(aiState.reviewLeanings ?? {}, rebase);
+  const overridesRes = mapRecordKeys(aiState.userOverrides ?? {}, rebase);
+
+  return {
+    state: {
+      isActive: aiState.isActive,
+      defaultVerdict: aiState.defaultVerdict,
+      ruleMap: ruleMapRes.mapped,
+      ruleReasons: reasonsRes.mapped,
+      reviewLeanings: leaningsRes.mapped,
+      userOverrides: overridesRes.mapped,
+      dispositionPolicy: {
+        ...DEFAULT_AI_DISPOSITION_POLICY,
+        ...(aiState.dispositionPolicy ?? {}),
+      },
+      showAiExcludedInTree: aiState.showAiExcludedInTree ?? true,
+      ...(aiState.taskSummary ? { taskSummary: aiState.taskSummary } : {}),
+      ...(aiState.modelId ? { modelId: aiState.modelId } : {}),
+    },
+    rebasedCount: ruleMapRes.changedCount + overridesRes.changedCount,
+  };
+}
+
 /**
  * Converts a SavedLocalFilters object to root-agnostic canonical form (for export/clipboard/templates).
  */
@@ -155,11 +242,16 @@ export function canonicalizeSavedLocalFilters(
     return res.changed ? { ...p, pattern: res.pattern } : p;
   });
 
+  const canonicalAiState = cloned.aiFilterState
+    ? canonicalizeSavedAiFilterState(cloned.aiFilterState, rootName)
+    : undefined;
+
   return {
     ...cloned,
     outputModeOverrides: canonicalOutputOverrides,
     csharpCompressionOverrides: canonicalCsOverrides,
     customPatterns: canonicalPatterns,
+    ...(canonicalAiState ? { aiFilterState: canonicalAiState } : {}),
   };
 }
 
@@ -210,12 +302,22 @@ export function rebaseSavedLocalFilters(
     return p;
   });
 
+  let rebasedAiState: SavedAiFilterState | undefined;
+  if (cloned.aiFilterState) {
+    const aiRes = rebaseSavedAiFilterState(cloned.aiFilterState, oldRoot, newRoot);
+    rebasedAiState = aiRes.state;
+    if (aiRes.rebasedCount > 0) {
+      summary.rebasedAiFilterRules = aiRes.rebasedCount;
+    }
+  }
+
   return {
     filters: {
       ...cloned,
       outputModeOverrides: rebasedOutputOverrides,
       csharpCompressionOverrides: rebasedCsOverrides,
       customPatterns: rebasedPatterns,
+      ...(rebasedAiState ? { aiFilterState: rebasedAiState } : {}),
     },
     summary,
   };
@@ -244,6 +346,14 @@ export function analyzeMigrationCompatibility(
       pathBoundKeys.add(pat.pattern);
     }
   }
+  if (rebasedFilters.aiFilterState) {
+    for (const key of Object.keys(rebasedFilters.aiFilterState.ruleMap ?? {})) {
+      pathBoundKeys.add(key);
+    }
+    for (const key of Object.keys(rebasedFilters.aiFilterState.userOverrides ?? {})) {
+      pathBoundKeys.add(key);
+    }
+  }
 
   const matchedPaths: string[] = [];
   const orphanedPaths: string[] = [];
@@ -270,7 +380,8 @@ export function analyzeMigrationCompatibility(
 }
 
 /**
- * Serializes selected rule categories into a root-agnostic `make1txt-rules-v1` bundle.
+ * Serializes selected rule categories into a root-agnostic, strictly secret-free
+ * `make1txt-rules-v1` bundle.
  */
 export function exportRulesToBundle(
   source: {
@@ -328,6 +439,11 @@ export function exportRulesToBundle(
         localFilters.generateTree = canonical.generateTree ?? true;
         localFilters.treeIncludeIgnored = canonical.treeIncludeIgnored ?? false;
         break;
+      case 'aiFilterRules':
+        if (canonical.aiFilterState) {
+          localFilters.aiFilterState = cloneJson(canonical.aiFilterState);
+        }
+        break;
     }
   }
 
@@ -381,6 +497,88 @@ function sanitizeCSharpOverrides(raw: unknown): Record<string, CSharpCompression
     }
   }
   return result;
+}
+
+function sanitizeAiVerdictMap(raw: unknown): Record<string, AiVerdictTier> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, AiVerdictTier> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && VALID_AI_VERDICTS.has(v as AiVerdictTier)) {
+      result[k] = v as AiVerdictTier;
+    }
+  }
+  return result;
+}
+
+function sanitizeStringMap(raw: unknown): Record<string, string> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string') {
+      result[k] = v;
+    }
+  }
+  return result;
+}
+
+function sanitizeAiLeaningMap(raw: unknown): Record<string, AiReviewLeaning> {
+  if (!isPlainObject(raw)) return {};
+  const result: Record<string, AiReviewLeaning> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof v === 'string' && VALID_AI_LEANINGS.has(v as AiReviewLeaning)) {
+      result[k] = v as AiReviewLeaning;
+    }
+  }
+  return result;
+}
+
+/**
+ * Whitelist sanitizer for portable `SavedAiFilterState`.
+ * Structurally strips any unrecognized fields so secrets can never sneak through imports.
+ */
+function sanitizeSavedAiFilterState(raw: unknown): SavedAiFilterState | undefined {
+  if (!isPlainObject(raw)) return undefined;
+
+  const defaultVerdict: 'keep' | 'exclude' =
+    raw.defaultVerdict === 'exclude' ? 'exclude' : 'keep';
+
+  const rawPolicy = isPlainObject(raw.dispositionPolicy)
+    ? raw.dispositionPolicy
+    : {};
+  const dispositionPolicy: AiDispositionPolicy = {
+    onExclude:
+      typeof rawPolicy.onExclude === 'string' &&
+      VALID_AI_EXCL_DISP.has(rawPolicy.onExclude as AiExcludeDisposition)
+        ? (rawPolicy.onExclude as AiExcludeDisposition)
+        : DEFAULT_AI_DISPOSITION_POLICY.onExclude,
+    onUnresolvedReview:
+      typeof rawPolicy.onUnresolvedReview === 'string' &&
+      VALID_AI_REVIEW_DISP.has(
+        rawPolicy.onUnresolvedReview as AiReviewDisposition,
+      )
+        ? (rawPolicy.onUnresolvedReview as AiReviewDisposition)
+        : DEFAULT_AI_DISPOSITION_POLICY.onUnresolvedReview,
+  };
+
+  return {
+    isActive: typeof raw.isActive === 'boolean' ? raw.isActive : true,
+    defaultVerdict,
+    ruleMap: sanitizeAiVerdictMap(raw.ruleMap),
+    ruleReasons: sanitizeStringMap(raw.ruleReasons),
+    reviewLeanings: sanitizeAiLeaningMap(raw.reviewLeanings),
+    userOverrides: sanitizeAiVerdictMap(raw.userOverrides),
+    dispositionPolicy,
+    showAiExcludedInTree:
+      typeof raw.showAiExcludedInTree === 'boolean'
+        ? raw.showAiExcludedInTree
+        : true,
+    ...(typeof raw.taskSummary === 'string' && raw.taskSummary.trim()
+      ? { taskSummary: raw.taskSummary.trim() }
+      : {}),
+    ...(typeof raw.modelId === 'string' && raw.modelId.trim()
+      ? { modelId: raw.modelId.trim() }
+      : {}),
+  };
 }
 
 const VALID_OPT_RULE_CATEGORIES = new Set<RuleCategory>([
@@ -514,6 +712,12 @@ export function parseAndValidateRulesBundle(jsonText: string): PortableRulesBund
       localFilters[toggleKey] = rawFilters[toggleKey] as boolean;
     }
   }
+  if (rawFilters.aiFilterState !== undefined) {
+    const cleanAi = sanitizeSavedAiFilterState(rawFilters.aiFilterState);
+    if (cleanAi) {
+      localFilters.aiFilterState = cleanAi;
+    }
+  }
 
   let settings: Partial<GlobalSettings> | undefined;
   if (isPlainObject(parsed.settings)) {
@@ -559,6 +763,23 @@ function anchorPatterns(
     }
     return { ...p, id: freshId };
   });
+}
+
+function anchorSavedAiFilterState(
+  canonicalAi: SavedAiFilterState,
+  targetRootName: string | null,
+): SavedAiFilterState {
+  return {
+    ...canonicalAi,
+    ruleMap: anchorOverrideMap(canonicalAi.ruleMap ?? {}, targetRootName),
+    ruleReasons: anchorOverrideMap(canonicalAi.ruleReasons ?? {}, targetRootName),
+    reviewLeanings: anchorOverrideMap(canonicalAi.reviewLeanings ?? {}, targetRootName),
+    userOverrides: anchorOverrideMap(canonicalAi.userOverrides ?? {}, targetRootName),
+    dispositionPolicy: {
+      ...DEFAULT_AI_DISPOSITION_POLICY,
+      ...(canonicalAi.dispositionPolicy ?? {}),
+    },
+  };
 }
 
 /**
@@ -764,6 +985,64 @@ export function applyRulesBundleToFilters(
         }
         break;
       }
+
+      case 'aiFilterRules': {
+        const incomingRaw = bundle.localFilters.aiFilterState;
+        if (!incomingRaw) {
+          if (strategy === 'replace') {
+            delete nextFilters.aiFilterState;
+          }
+          break;
+        }
+
+        const anchoredIncoming = anchorSavedAiFilterState(
+          incomingRaw,
+          targetRootName,
+        );
+
+        if (strategy === 'replace' || !nextFilters.aiFilterState) {
+          nextFilters.aiFilterState = anchoredIncoming;
+        } else {
+          const existingAi = nextFilters.aiFilterState;
+          nextFilters.aiFilterState = {
+            ...existingAi,
+            isActive: existingAi.isActive || anchoredIncoming.isActive,
+            defaultVerdict: anchoredIncoming.defaultVerdict,
+            ruleMap: {
+              ...existingAi.ruleMap,
+              ...anchoredIncoming.ruleMap,
+            },
+            ruleReasons: {
+              ...existingAi.ruleReasons,
+              ...anchoredIncoming.ruleReasons,
+            },
+            reviewLeanings: {
+              ...existingAi.reviewLeanings,
+              ...anchoredIncoming.reviewLeanings,
+            },
+            userOverrides: {
+              ...existingAi.userOverrides,
+              ...anchoredIncoming.userOverrides,
+            },
+            dispositionPolicy: {
+              ...existingAi.dispositionPolicy,
+              ...anchoredIncoming.dispositionPolicy,
+            },
+            showAiExcludedInTree: anchoredIncoming.showAiExcludedInTree,
+            ...(anchoredIncoming.taskSummary
+              ? { taskSummary: anchoredIncoming.taskSummary }
+              : existingAi.taskSummary
+                ? { taskSummary: existingAi.taskSummary }
+                : {}),
+            ...(anchoredIncoming.modelId
+              ? { modelId: anchoredIncoming.modelId }
+              : existingAi.modelId
+                ? { modelId: existingAi.modelId }
+                : {}),
+          };
+        }
+        break;
+      }
     }
   }
 
@@ -774,8 +1053,8 @@ export function applyRulesBundleToFilters(
 }
 
 /**
- * Serializes one or more profiles into a portable `make1txt-profiles-v1` JSON string.
- * Path-bound rules inside each profile are canonicalized (root-agnostic).
+ * Serializes one or more profiles into a portable, strictly secret-free
+ * `make1txt-profiles-v1` JSON string. Path-bound rules are canonicalized (root-agnostic).
  */
 export function exportProfilesToJsonString(profiles: Profile[]): string {
   const payload: PortableProfileExport = {
@@ -841,6 +1120,8 @@ export function parseImportedProfilesJson(jsonText: string): PortableProfileItem
       },
     };
 
+    const sanitizedAi = sanitizeSavedAiFilterState(rawFilters.aiFilterState);
+
     const localFilters: SavedLocalFilters = {
       hiddenExtensions: Array.isArray(rawFilters.hiddenExtensions)
         ? rawFilters.hiddenExtensions.filter((e): e is string => typeof e === 'string')
@@ -872,6 +1153,7 @@ export function parseImportedProfilesJson(jsonText: string): PortableProfileItem
           ? cloneJson(rawFilters.csharpCompressionOptions)
           : {}),
       },
+      ...(sanitizedAi ? { aiFilterState: sanitizedAi } : {}),
     };
 
     items.push({

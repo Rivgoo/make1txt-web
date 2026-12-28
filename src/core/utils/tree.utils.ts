@@ -13,7 +13,7 @@ export function generateTextTree(nodes: TreeNodeSnapshot[], options: TreeOptions
 
   let validNodes = includeIgnored
     ? nodes
-    : nodes.filter((n) => n.isSelected && !n.isIgnored);
+    : nodes.filter((n) => n.isSelected && !n.isIgnored && !n.isAiExcluded);
 
   if (validNodes.length === 0) return '';
 
@@ -69,13 +69,17 @@ export function generateTextTree(nodes: TreeNodeSnapshot[], options: TreeOptions
 
       const suffix = child.isDirectory ? '/' : '';
 
-      const isSkipped = child.isIgnored || !child.isSelected;
+      const isSkipped = child.isIgnored || !child.isSelected || Boolean(child.isAiExcluded);
       const ignoredMark = isSkipped ? symbols.ignoredSuffix : '';
+
+      const isDirectStructureOnlyAnchor =
+        child.outputModeSource === 'direct' ||
+        child.outputModeSource === 'ai-direct';
 
       const structureOnlyMark =
         child.isDirectory &&
         child.outputMode === 'structure-only' &&
-        child.outputModeSource === 'direct' &&
+        isDirectStructureOnlyAnchor &&
         !isSkipped
           ? (symbols.structureOnlySuffix ?? ' (structure-only)')
           : '';

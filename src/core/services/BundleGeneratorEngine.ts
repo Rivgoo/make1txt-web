@@ -13,7 +13,7 @@ import {
   resolveZipPathCollision,
   sanitizeStructureFileName,
 } from '../utils/zip-path.utils';
-import { csharpAnalyzer, type FileMetaData } from './CSharpAnalyzer';
+import { CSharpMetaIndexSession } from './csharp/CSharpMetaIndexEngine';
 import { treeSitterCSharpRuntime } from './csharp/TreeSitterCSharpRuntime';
 import { csharpCompressor } from './csharp/CSharpCompressor';
 import { ZipArchiveBuilder } from './ZipArchiveBuilder';
@@ -42,50 +42,6 @@ export interface BundleGenerationResult {
   blob: Blob;
   metaMap: Record<string, string>;
   zipManifest?: ZipArchiveManifest;
-}
-
-function buildMetaMap(
-  files: WorkerInput['files'],
-  enableCSharpAnalysis: boolean | undefined,
-  fileMetaCache: Map<string, FileMetaData>,
-  asmdefMetaCache: Map<string, string>,
-  globalTypeRegistry: Set<string>,
-): Record<string, string> {
-  const formattedMetaMap: Record<string, string> = {};
-  if (!enableCSharpAnalysis) return formattedMetaMap;
-
-  for (const item of files) {
-    if (fileMetaCache.has(item.path)) {
-      const metaStr = csharpAnalyzer.formatTreeMetaData(
-        fileMetaCache.get(item.path)!,
-        globalTypeRegistry,
-      );
-      if (metaStr) formattedMetaMap[item.path] = metaStr;
-    } else if (asmdefMetaCache.has(item.path)) {
-      formattedMetaMap[item.path] = asmdefMetaCache.get(item.path)!;
-    }
-  }
-  return formattedMetaMap;
-}
-
-function parseAsmdefMeta(rawText: string): string | null {
-  try {
-    const cleanJson = rawText.replace(
-      /\\"|"(?:\\"|[^"])*"|(\/\/.*|\/\*[\s\S]*?\*\/)/g,
-      (m, g) => (g ? '' : m),
-    );
-    const parsed = JSON.parse(cleanJson);
-    const modName = parsed.name || 'Unknown';
-    const rawRefs: string[] = parsed.references || [];
-    const cleanRefs = rawRefs
-      .filter((r) => !r.startsWith('GUID:'))
-      .map((r) => r.split('/').pop() || r);
-    let asmdefMeta = `Module: ${modName}`;
-    if (cleanRefs.length > 0) asmdefMeta += ` ✦ Refs: ${cleanRefs.join(', ')}`;
-    return ` -> [ ${asmdefMeta} ]`;
-  } catch {
-    return null;
-  }
 }
 
 async function runZipBundleGeneration(
@@ -131,9 +87,7 @@ async function runZipBundleGeneration(
   const usedLowerPaths = new Set<string>();
   const collisions: ZipPathCollision[] = [];
   const entries: ZipManifestEntry[] = [];
-  const fileMetaCache = new Map<string, FileMetaData>();
-  const asmdefMetaCache = new Map<string, string>();
-  const globalTypeRegistry = new Set<string>();
+  const metaIndexSession = new CSharpMetaIndexSession();
 
   const totalSteps = Math.max(1, files.length + 1);
   let processed = 0;
@@ -318,14 +272,7 @@ async function runZipBundleGeneration(
             if (tree) {
               try {
                 if (enableCSharpAnalysis) {
-                  const meta = csharpAnalyzer.extractMetaFromTree(tree);
-                  meta.classes.forEach((c) => globalTypeRegistry.add(c.name));
-                  meta.interfaces.forEach((i) => globalTypeRegistry.add(i.name));
-                  meta.structs.forEach((s) => globalTypeRegistry.add(s.name));
-                  meta.records.forEach((r) => globalTypeRegistry.add(r.name));
-                  meta.enums.forEach((e) => globalTypeRegistry.add(e));
-                  meta.delegates.forEach((d) => globalTypeRegistry.add(d));
-                  fileMetaCache.set(item.path, meta);
+                  metaIndexSession.ingestCSharpTree(item.path, tree);
                 }
 
                 if (shouldCompressCSharp) {
@@ -341,8 +288,7 @@ async function runZipBundleGeneration(
               }
             }
           } else if (enableCSharpAnalysis && isAsmdef) {
-            const asmdefMeta = parseAsmdefMeta(rawText);
-            if (asmdefMeta) asmdefMetaCache.set(item.path, asmdefMeta);
+            metaIndexSession.ingestAsmdefRaw(item.path, rawText);
           }
 
           if (!isStructureOnly) {
@@ -374,14 +320,13 @@ async function runZipBundleGeneration(
     }
   }
 
-  // PASS 2: Build MetaMap from complete globalTypeRegistry, emit root structure file as final stream entry
-  const formattedMetaMap = buildMetaMap(
-    files,
-    enableCSharpAnalysis,
-    fileMetaCache,
-    asmdefMetaCache,
-    globalTypeRegistry,
-  );
+  // PASS 2: Build MetaMap via shared CSharpMetaIndexSession, emit root structure file as final entry
+  const formattedMetaMap = enableCSharpAnalysis
+    ? metaIndexSession.finalize({
+        verbosity: 'full',
+        targetPaths: files.map((f) => f.path),
+      }).formattedMetaMap
+    : {};
 
   let structureFileName: string | null = null;
   let structureText: string | null = null;
@@ -532,9 +477,7 @@ export async function runBundleGeneration(
   }
 
   const fileTextCache = new Map<string, Blob>();
-  const fileMetaCache = new Map<string, FileMetaData>();
-  const asmdefMetaCache = new Map<string, string>();
-  const globalTypeRegistry = new Set<string>();
+  const metaIndexSession = new CSharpMetaIndexSession();
 
   const totalSteps = files.length * 2;
   let processed = 0;
@@ -604,14 +547,7 @@ export async function runBundleGeneration(
           if (tree) {
             try {
               if (enableCSharpAnalysis) {
-                const meta = csharpAnalyzer.extractMetaFromTree(tree);
-                meta.classes.forEach((c) => globalTypeRegistry.add(c.name));
-                meta.interfaces.forEach((i) => globalTypeRegistry.add(i.name));
-                meta.structs.forEach((s) => globalTypeRegistry.add(s.name));
-                meta.records.forEach((r) => globalTypeRegistry.add(r.name));
-                meta.enums.forEach((e) => globalTypeRegistry.add(e));
-                meta.delegates.forEach((d) => globalTypeRegistry.add(d));
-                fileMetaCache.set(item.path, meta);
+                metaIndexSession.ingestCSharpTree(item.path, tree);
               }
 
               if (shouldCompressCSharp) {
@@ -625,8 +561,7 @@ export async function runBundleGeneration(
             }
           }
         } else if (enableCSharpAnalysis && isAsmdef) {
-          const asmdefMeta = parseAsmdefMeta(rawText);
-          if (asmdefMeta) asmdefMetaCache.set(item.path, asmdefMeta);
+          metaIndexSession.ingestAsmdefRaw(item.path, rawText);
         }
 
         // 2. Apply effective regex rules & Cache Body ONLY for 'full' files
@@ -662,15 +597,14 @@ export async function runBundleGeneration(
     }
   }
 
-  // PASS 2: Format MetaMap & Emit Full Bodies Only
+  // PASS 2: Format MetaMap via shared CSharpMetaIndexSession & Emit Full Bodies Only
   const chunks: Blob[] = [];
-  const formattedMetaMap = buildMetaMap(
-    files,
-    enableCSharpAnalysis,
-    fileMetaCache,
-    asmdefMetaCache,
-    globalTypeRegistry,
-  );
+  const formattedMetaMap = enableCSharpAnalysis
+    ? metaIndexSession.finalize({
+        verbosity: 'full',
+        targetPaths: files.map((f) => f.path),
+      }).formattedMetaMap
+    : {};
 
   for (const item of files) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');

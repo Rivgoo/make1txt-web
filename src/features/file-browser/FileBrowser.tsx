@@ -6,10 +6,10 @@ import {
   IconSquareRoundedX, IconArrowsSort, IconAbc, IconWeight,
   IconCpu, IconBan, IconSortAscendingLetters, IconSortDescendingLetters,
   IconCodeAsterix, IconFilter, IconFolders, IconBrandGithub, IconRefresh,
-  IconBinaryTree, IconX, IconClick, IconBrush, IconEyeOff, IconAlertTriangle, IconFileZip
+  IconBinaryTree, IconX, IconClick, IconBrush, IconEyeOff, IconAlertTriangle, IconFileZip, IconSparkles
 } from '@tabler/icons-react';
 import { Button } from '@/shared/ui/Button/Button';
-import { VirtualList } from '@/shared/ui/VirtualList/VirtualList';
+import { VirtualList, type VirtualListHandle } from '@/shared/ui/VirtualList/VirtualList';
 import { Select } from '@/shared/ui/Select/Select';
 import type { SelectOption } from '@/shared/ui/Select/Select';
 import { FileTreeNode } from './components/FileTreeNode';
@@ -17,6 +17,11 @@ import type { FolderStat } from '@/store/useFileStore';
 import { FileContextMenu } from './components/FileContextMenu';
 import { ResultViewer } from './components/ResultViewer';
 import { FilePreview } from './components/FilePreview';
+import { AiFilterToolbarPanel } from '@/features/ai-filter/components/AiFilterToolbarPanel';
+import {
+  AiFilterStudioModal,
+  type AiStudioTabId,
+} from '@/features/ai-filter/components/AiFilterStudioModal';
 import { useFileStore } from '@/store/useFileStore';
 import { useToast } from '@/shared/context/useToast';
 import type { FileNode } from '@/core/types/file.types';
@@ -49,7 +54,13 @@ export function FileBrowser() {
   const [isCSharpPanelVisible, setIsCSharpPanelVisible] = useState(false);
   const [isCSharpPaintMode, setIsCSharpPaintMode] = useState(false);
   const [isExclusionsPanelVisible, setIsExclusionsPanelVisible] = useState(false);
+  const [isAiPanelVisible, setIsAiPanelVisible] = useState(false);
+  const [isAiStudioOpen, setIsAiStudioOpen] = useState(false);
+  const [aiStudioInitialTab, setAiStudioInitialTab] = useState<AiStudioTabId | undefined>(undefined);
+  const [locatedNodePath, setLocatedNodePath] = useState<string | null>(null);
   const [paintBrushLevel, setPaintBrushLevel] = useState<CSharpCompressionLevel>('skeleton');
+  const treeListRef = useRef<VirtualListHandle>(null);
+  const locatedTimerRef = useRef<number | null>(null);
 
   const [sortBy, setSortBy] = useState<'none' | 'name' | 'size' | 'tokens'>('tokens');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -78,7 +89,8 @@ export function FileBrowser() {
     appliedOptimizationHash, appliedOptimizationRules, toggleNodeOutputMode,
     clearNodeOutputModeOverride, clearAllOutputModeOverrides,
     setNodeCSharpCompressionLevel, clearNodeCSharpCompressionOverride,
-    clearAllCSharpCompressionOverrides, getStats
+    clearAllCSharpCompressionOverrides, getStats,
+    isAiFilterActive, aiCompiledRuleSet, activeAiSession, showAiExcludedInTree
   } = useFileStore();
 
   const { showToast } = useToast();
@@ -203,6 +215,7 @@ export function FileBrowser() {
     setIsCSharpPanelVisible(false);
     setIsCSharpPaintMode(false);
     setIsExclusionsPanelVisible(false);
+    setIsAiPanelVisible(false);
   };
 
   const toggleSearch = () => {
@@ -235,6 +248,42 @@ export function FileBrowser() {
     closeAllPanels();
     setIsExclusionsPanelVisible(next);
   };
+
+  const toggleAiPanel = () => {
+    const next = !isAiPanelVisible;
+    closeAllPanels();
+    setIsAiPanelVisible(next);
+  };
+
+  const openAiStudio = (tab?: AiStudioTabId) => {
+    setAiStudioInitialTab(tab);
+    setIsAiStudioOpen(true);
+  };
+
+  useEffect(() => {
+    const handleGlobalAiHotkey = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'a' &&
+        nodes.length > 0
+      ) {
+        e.preventDefault();
+        setAiStudioInitialTab(undefined);
+        setIsAiStudioOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalAiHotkey);
+    return () => window.removeEventListener('keydown', handleGlobalAiHotkey);
+  }, [nodes.length]);
+
+  useEffect(() => {
+    return () => {
+      if (locatedTimerRef.current !== null) {
+        window.clearTimeout(locatedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isClickToMarkMode) return;
@@ -324,6 +373,10 @@ export function FileBrowser() {
           optimizedFilesCount: 0,
           csharpTotal: 0,
           csharpCompressedCount: 0,
+          aiExcludedCount: 0,
+          aiExcludedSavedTokens: 0,
+          aiDemotedCount: 0,
+          aiReviewCount: 0,
         };
       }
     }
@@ -392,20 +445,31 @@ export function FileBrowser() {
             if (baseExact === null) s.isTotalEligibleExact = false;
 
             if (node.isSelected) {
-              s.selected += 1;
-              if (node.outputMode === 'structure-only') {
-                s.structureOnlySelected += 1;
-                s.structureOnlySavedBytes += rawBytes;
-                s.structureOnlySavedTokens += fileBaseTokens;
+              if (node.isAiExcluded) {
+                s.aiExcludedCount = (s.aiExcludedCount ?? 0) + 1;
+                s.aiExcludedSavedTokens = (s.aiExcludedSavedTokens ?? 0) + fileBaseTokens;
               } else {
-                s.fullSelected += 1;
-                s.selectedBaseBytes += rawBytes;
-                s.selectedActiveBytes += activeBytes;
-                s.selectedBaseTokens += fileBaseTokens;
-                if (baseExact === null) s.isSelectedBaseExact = false;
-                s.selectedActiveTokens += fileActiveTokens;
-                if (activeExact === null) s.isSelectedActiveExact = false;
-                if (meaningfulOpt) s.optimizedFilesCount += 1;
+                s.selected += 1;
+                if (node.outputMode === 'structure-only') {
+                  s.structureOnlySelected += 1;
+                  s.structureOnlySavedBytes += rawBytes;
+                  s.structureOnlySavedTokens += fileBaseTokens;
+                  if (node.isAiDemotedToMeta) {
+                    s.aiDemotedCount = (s.aiDemotedCount ?? 0) + 1;
+                  }
+                } else {
+                  s.fullSelected += 1;
+                  s.selectedBaseBytes += rawBytes;
+                  s.selectedActiveBytes += activeBytes;
+                  s.selectedBaseTokens += fileBaseTokens;
+                  if (baseExact === null) s.isSelectedBaseExact = false;
+                  s.selectedActiveTokens += fileActiveTokens;
+                  if (activeExact === null) s.isSelectedActiveExact = false;
+                  if (meaningfulOpt) s.optimizedFilesCount += 1;
+                }
+              }
+              if (node.aiVerdict === 'review') {
+                s.aiReviewCount = (s.aiReviewCount ?? 0) + 1;
               }
             }
           }
@@ -430,6 +494,7 @@ export function FileBrowser() {
     const baseFiltered = nodes.filter((n) => {
       if (n.isGloballyIgnored && !localFilters?.showGloballyIgnored) return false;
       if (n.isLocallyIgnored && !localFilters?.showLocallyIgnored) return false;
+      if (isAiFilterActive && n.isAiExcluded && !showAiExcludedInTree) return false;
       return true;
     });
 
@@ -573,6 +638,8 @@ export function FileBrowser() {
     sortRegex,
     folderStats,
     baseMetricsMap,
+    isAiFilterActive,
+    showAiExcludedInTree,
   ]);
 
   const outputModeOverrides = localFilters?.outputModeOverrides ?? {};
@@ -581,6 +648,33 @@ export function FileBrowser() {
   const globalStats = getStats();
   const exclusionsCount = prunedScanEntries.length + scanErrors.length;
   const hasGitignorePruned = prunedScanEntries.some((e) => e.ignoreInfo.reason === 'gitignore');
+  const aiPendingFixes =
+    activeAiSession?.groundingReport.summary.pendingUserActionCount ?? 0;
+  const aiUnresolvedReviews = globalStats.aiUnresolvedReviewFiles;
+  const aiToolbarBadgeCount = aiPendingFixes > 0 ? aiPendingFixes : aiUnresolvedReviews;
+
+  const handleLocateNodeInTree = (relativePath: string) => {
+    setActiveTab('tree');
+    handleRevealRulePath(relativePath);
+    if (locatedTimerRef.current !== null) {
+      window.clearTimeout(locatedTimerRef.current);
+    }
+    setLocatedNodePath(relativePath);
+    locatedTimerRef.current = window.setTimeout(() => {
+      setLocatedNodePath(null);
+      locatedTimerRef.current = null;
+    }, 2000);
+  };
+
+  useEffect(() => {
+    if (!locatedNodePath) return;
+    const idx = sortedAndFilteredNodes.findIndex(
+      (n) => n.relativePath === locatedNodePath,
+    );
+    if (idx >= 0) {
+      treeListRef.current?.scrollToIndex(idx, 'center');
+    }
+  }, [locatedNodePath, sortedAndFilteredNodes]);
 
   const sortByOptions: SelectOption[] = [
     { value: 'none', label: t('browser.sortNone'), icon: <IconBan size={16} /> },
@@ -681,6 +775,30 @@ export function FileBrowser() {
                       <span className="structure-toolbar-badge">{overrideCount}</span>
                     )}
                   </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={toggleAiPanel}
+                    data-tooltip={t('aiFilter.tooltipToolbar')}
+                    data-tooltip-pos="bottom"
+                    aria-label={t('aiFilter.tooltipToolbar')}
+                    className={`ai-toolbar-btn ${isAiPanelVisible || isAiFilterActive || aiCompiledRuleSet !== null ? 'has-active' : ''}`}
+                  >
+                    <IconSparkles
+                      size={18}
+                      color={
+                        isAiPanelVisible || isAiFilterActive
+                          ? 'var(--ai-primary)'
+                          : 'var(--text-primary)'
+                      }
+                    />
+                    {aiToolbarBadgeCount > 0 && (
+                      <span
+                        className={`ai-toolbar-btn-badge ${aiPendingFixes > 0 ? 'is-fixes' : 'is-review'}`}
+                      >
+                        {aiToolbarBadgeCount}
+                      </span>
+                    )}
+                  </Button>
                   {nodes.some((n) => !n.isDirectory && isCSharpFilePath(n.relativePath)) && (() => {
                     const csOverrideCount = Object.keys(localFilters?.csharpCompressionOverrides ?? {}).length;
                     return (
@@ -773,7 +891,10 @@ export function FileBrowser() {
               </div>
             )}
 
-            <div className={`tools-panel-slide ${(isSearchVisible || isSortVisible || isStructurePanelVisible || isCSharpPanelVisible || isExclusionsPanelVisible) && nodes.length > 0 ? 'visible' : ''}`}>
+            <div className={`tools-panel-slide ${(isSearchVisible || isSortVisible || isStructurePanelVisible || isCSharpPanelVisible || isExclusionsPanelVisible || isAiPanelVisible) && nodes.length > 0 ? 'visible' : ''}`}>
+              {isAiPanelVisible && (
+                <AiFilterToolbarPanel onOpenStudio={openAiStudio} />
+              )}
               {isExclusionsPanelVisible && (
                 <div className="structure-panel-wrapper exclusions-panel-wrapper">
                   <div className="structure-panel-header">
@@ -1081,6 +1202,7 @@ export function FileBrowser() {
 
             {sortedAndFilteredNodes.length > 0 && (
               <VirtualList
+                listRef={treeListRef}
                 items={sortedAndFilteredNodes}
                 itemHeight={24}
                 renderItem={(node) => (
@@ -1094,6 +1216,7 @@ export function FileBrowser() {
                     isClickToMarkMode={isClickToMarkMode}
                     isCSharpPaintMode={isCSharpPaintMode}
                     onPaintCSharpLevel={handlePaintCSharpLevel}
+                    isLocated={locatedNodePath === node.relativePath}
                     onContextMenu={handleContextMenu}
                   />
                 )}
@@ -1122,6 +1245,13 @@ export function FileBrowser() {
           onClose={closeContextMenu}
         />
       )}
+
+      <AiFilterStudioModal
+        isOpen={isAiStudioOpen}
+        initialTab={aiStudioInitialTab}
+        onClose={() => setIsAiStudioOpen(false)}
+        onLocateNodeInTree={handleLocateNodeInTree}
+      />
     </section>
   );
 }

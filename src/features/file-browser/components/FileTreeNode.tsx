@@ -15,6 +15,9 @@ import {
   IconWand,
   IconArrowRight,
   IconBinaryTree,
+  IconCornerDownRight,
+  IconSparkles,
+  IconHelpCircle,
 } from '@tabler/icons-react';
 import type { FileNode } from '@/core/types/file.types';
 import type { FolderStat } from '@/store/useFileStore';
@@ -34,6 +37,7 @@ import {
   DEFAULT_CSHARP_COMPRESSION_OPTIONS,
 } from '@/core/constants/csharp-compression.constants';
 import { useToast } from '@/shared/context/useToast';
+import { AiNodeOverridePopover } from '@/features/ai-filter/components/subcomponents/AiNodeOverridePopover';
 import './FileTreeNode.css';
 
 interface FileTreeNodeProps {
@@ -45,6 +49,7 @@ interface FileTreeNodeProps {
   isClickToMarkMode?: boolean;
   isCSharpPaintMode?: boolean;
   onPaintCSharpLevel?: (node: FileNode) => void;
+  isLocated?: boolean;
   onContextMenu: (e: React.MouseEvent, node: FileNode) => void;
 }
 
@@ -57,6 +62,7 @@ export function FileTreeNode({
   isClickToMarkMode = false,
   isCSharpPaintMode = false,
   onPaintCSharpLevel,
+  isLocated = false,
   onContextMenu,
 }: FileTreeNodeProps) {
   const { t } = useTranslation();
@@ -71,6 +77,9 @@ export function FileTreeNode({
     appliedOptimizationRules,
     setNodeCSharpCompressionLevel,
     clearNodeCSharpCompressionOverride,
+    isAiFilterActive,
+    aiCompiledRuleSet,
+    aiDispositionPolicy,
   } = useFileStore();
   const [isCsPopoverOpen, setIsCsPopoverOpen] = useState(false);
   const { showToast } = useToast();
@@ -88,7 +97,7 @@ export function FileTreeNode({
       ? folderStat.selected === folderStat.total
       : node.isSelected;
 
-  const isDisabled = node.isIgnored || isEffectivelyEmpty;
+  const isDisabled = node.isIgnored || isEffectivelyEmpty || node.isAiExcluded;
   const isIgnoredVisually = node.isIgnored || isEffectivelyEmpty;
 
   const isUnselected = node.isDirectory
@@ -191,8 +200,53 @@ export function FileTreeNode({
   const isInheritedMeta =
     node.outputMode === 'structure-only' &&
     node.outputModeSource === 'inherited';
+  const isAiDirectMeta =
+    node.outputMode === 'structure-only' && node.outputModeSource === 'ai-direct';
+  const isAiInheritedMeta =
+    node.outputMode === 'structure-only' &&
+    node.outputModeSource === 'ai-inherited';
   const isFullOverride =
     node.outputMode === 'full' && node.outputModeSource === 'direct';
+
+  const isAiKeepOverride =
+    isAiFilterActive &&
+    !node.isIgnored &&
+    node.aiVerdict === 'keep' &&
+    node.aiVerdictSource === 'user_override';
+  const isAiExclDirect =
+    isAiFilterActive &&
+    !node.isIgnored &&
+    node.isAiExcluded &&
+    (node.aiVerdictSource === 'ai_direct' ||
+      node.aiVerdictSource === 'user_override');
+  const isAiExclInherited =
+    isAiFilterActive &&
+    !node.isIgnored &&
+    node.isAiExcluded &&
+    !isAiExclDirect;
+  const isAiReviewNode =
+    isAiFilterActive &&
+    !node.isIgnored &&
+    !node.isAiExcluded &&
+    !isAiDirectMeta &&
+    !isAiInheritedMeta &&
+    node.aiVerdict === 'review';
+
+  const aiMetaReason =
+    aiCompiledRuleSet?.ruleMetadataMap[
+      node.aiAnchorPath ?? node.relativePath
+    ]?.reason ?? '';
+  const aiTooltip = isAiKeepOverride
+    ? t('aiFilter.badges.tooltipOverride', { verdict: 'KEEP' })
+    : node.aiVerdictSource === 'ai_inherited' && node.aiAnchorPath
+      ? t('aiFilter.badges.tooltipInherited', {
+          anchor: node.aiAnchorPath,
+          reason: aiMetaReason || node.aiAnchorPath,
+        })
+      : t('aiFilter.badges.tooltipDirect', {
+          verdict: (node.aiVerdict ?? 'keep').toUpperCase(),
+          reason: aiMetaReason || node.relativePath,
+        });
 
   const lowerName = node.name.toLowerCase();
   const isCSharpOrAsmdef =
@@ -418,6 +472,13 @@ export function FileTreeNode({
     !isIgnoredVisually && isDirectMeta ? 'tree-node--meta-direct' : '',
     !isIgnoredVisually && isInheritedMeta ? 'tree-node--meta-inherited' : '',
     !isIgnoredVisually && isFullOverride ? 'tree-node--full-override' : '',
+    !isIgnoredVisually && isAiKeepOverride ? 'tree-node--ai-keep-override' : '',
+    !isIgnoredVisually && isAiExclDirect ? 'tree-node--ai-excl-direct' : '',
+    !isIgnoredVisually && isAiExclInherited ? 'tree-node--ai-excl-inherited' : '',
+    !isIgnoredVisually && isAiDirectMeta ? 'tree-node--ai-meta-direct' : '',
+    !isIgnoredVisually && isAiInheritedMeta ? 'tree-node--ai-meta-inherited' : '',
+    !isIgnoredVisually && isAiReviewNode ? 'tree-node--ai-review' : '',
+    isLocated ? 'tree-node--located' : '',
     isClickToMarkMode && node.isDirectory && !node.isIgnored && !isEffectivelyEmpty
       ? 'tree-node--click-mark'
       : '',
@@ -451,6 +512,11 @@ export function FileTreeNode({
         checked={isChecked}
         onChange={handleCheckboxChange}
         disabled={isDisabled}
+        title={
+          node.isAiExcluded
+            ? t('aiFilter.badges.tooltipDisabledCheckbox')
+            : undefined
+        }
         onClick={(e) => e.stopPropagation()}
       />
 
@@ -484,11 +550,16 @@ export function FileTreeNode({
       )}
       {isInheritedMeta && (
         <span className="structure-badge structure-badge--inherited">
-          {node.isDirectory
-            ? `↳ ${t('structureOnly.badgeMeta').toLowerCase()}`
-            : isCSharpOrAsmdef
-              ? t('structureOnly.badgeMeta').toLowerCase()
-              : t('structureOnly.badgeTree').toLowerCase()}
+          {node.isDirectory ? (
+            <>
+              <IconCornerDownRight size={10} />
+              {t('structureOnly.badgeMeta').toLowerCase()}
+            </>
+          ) : isCSharpOrAsmdef ? (
+            t('structureOnly.badgeMeta').toLowerCase()
+          ) : (
+            t('structureOnly.badgeTree').toLowerCase()
+          )}
         </span>
       )}
       {isFullOverride && (
@@ -496,6 +567,114 @@ export function FileTreeNode({
           {t('structureOnly.badgeFullOverride')}
         </span>
       )}
+      {!isDirectMeta &&
+        !isInheritedMeta &&
+        !isFullOverride &&
+        isAiFilterActive &&
+        !node.isIgnored &&
+        node.depth > 0 && (
+          <>
+            {isAiKeepOverride && (
+              <span
+                className="ai-tree-badge ai-tree-badge--keep"
+                title={aiTooltip}
+              >
+                {t('aiFilter.badges.keepOverride')}
+              </span>
+            )}
+            {!isAiKeepOverride && isAiExclDirect && (
+              <span
+                className="ai-tree-badge ai-tree-badge--excl-direct"
+                title={aiTooltip}
+              >
+                {t('aiFilter.badges.excl')}
+              </span>
+            )}
+            {!isAiKeepOverride && isAiExclInherited && (
+              <span
+                className="ai-tree-badge ai-tree-badge--excl-inherited"
+                title={aiTooltip}
+              >
+                {node.isDirectory && <IconCornerDownRight size={10} />}
+                {node.isDirectory ? t('aiFilter.badges.exclInherited') : 'excl'}
+              </span>
+            )}
+            {!isAiKeepOverride && !node.isAiExcluded && isAiDirectMeta && (
+              <span
+                className="ai-tree-badge ai-tree-badge--meta-direct"
+                title={aiTooltip}
+              >
+                {t('aiFilter.badges.meta')}
+              </span>
+            )}
+            {!isAiKeepOverride && !node.isAiExcluded && isAiInheritedMeta && (
+              <span
+                className="ai-tree-badge ai-tree-badge--meta-inherited"
+                title={aiTooltip}
+              >
+                {node.isDirectory && <IconCornerDownRight size={10} />}
+                {node.isDirectory
+                  ? t('aiFilter.badges.metaInherited')
+                  : isCSharpOrAsmdef
+                    ? 'ai-meta'
+                    : t('aiFilter.badges.metaTree')}
+              </span>
+            )}
+            {!isAiKeepOverride && isAiReviewNode && (
+              <span
+                className="ai-tree-badge ai-tree-badge--review"
+                title={aiTooltip}
+              >
+                {t('aiFilter.badges.review')}
+              </span>
+            )}
+            {/* Ancestor chain indicator: compact icon+count badges propagating all the way up */}
+            {node.isDirectory &&
+              !isAiKeepOverride &&
+              !isAiExclDirect &&
+              !isAiExclInherited &&
+              !isAiDirectMeta &&
+              !isAiInheritedMeta &&
+              !isAiReviewNode &&
+              folderStat && (
+                <>
+                  {(folderStat.aiExcludedCount ?? 0) > 0 && (
+                    <span
+                      className="ai-tree-badge ai-tree-badge--desc-excl"
+                      title={t('aiFilter.badges.tooltipDescendantExcl', {
+                        count: folderStat.aiExcludedCount,
+                      })}
+                    >
+                      <IconSparkles size={10} />
+                      {folderStat.aiExcludedCount}
+                    </span>
+                  )}
+                  {(folderStat.aiDemotedCount ?? 0) > 0 && (
+                    <span
+                      className="ai-tree-badge ai-tree-badge--desc-meta"
+                      title={t('aiFilter.badges.tooltipDescendantMeta', {
+                        count: folderStat.aiDemotedCount,
+                      })}
+                    >
+                      <IconSparkles size={10} />
+                      {folderStat.aiDemotedCount}
+                    </span>
+                  )}
+                  {(folderStat.aiReviewCount ?? 0) > 0 && (
+                    <span
+                      className="ai-tree-badge ai-tree-badge--desc-review"
+                      title={t('aiFilter.badges.tooltipDescendantReview', {
+                        count: folderStat.aiReviewCount,
+                      })}
+                    >
+                      <IconHelpCircle size={10} />
+                      {folderStat.aiReviewCount}
+                    </span>
+                  )}
+                </>
+              )}
+          </>
+        )}
 
       {isCSharpEnabled &&
         node.outputMode !== 'structure-only' &&
@@ -512,7 +691,8 @@ export function FileTreeNode({
               }`}
               title={t(`optimization.levels.${node.csharpCompressionLevel}.desc`)}
             >
-              {isInherited && node.isDirectory ? `↳${shortLbl}` : shortLbl}
+              {isInherited && node.isDirectory && <IconCornerDownRight size={9} />}
+              {shortLbl}
             </span>
           );
         })()}
@@ -618,6 +798,13 @@ export function FileTreeNode({
           );
         })()}
 
+        {isAiFilterActive && !node.isIgnored && node.depth > 0 && (
+          <AiNodeOverridePopover
+            node={node}
+            excludeDisposition={aiDispositionPolicy.onExclude}
+          />
+        )}
+
         <div className="tree-node-actions-divider" />
 
         <button
@@ -658,7 +845,27 @@ export function FileTreeNode({
         }
         data-tooltip-pos="top"
       >
-        {isPureStructureOnly ? (
+        {node.isAiExcluded && !node.isDirectory ? (
+          <>
+            <span className="structure-tokens-strikethrough">
+              {!isTotalExact && '~'}
+              {fileBaseTokens.toLocaleString()}
+            </span>
+            <span className="ai-tokens-label ai-tokens-label--excl">
+              ai excl
+            </span>
+          </>
+        ) : (isAiDirectMeta || isAiInheritedMeta) && !node.isDirectory ? (
+          <>
+            <span className="structure-tokens-strikethrough">
+              {!isTotalExact && '~'}
+              {fileBaseTokens.toLocaleString()}
+            </span>
+            <span className="ai-tokens-label ai-tokens-label--meta">
+              ai meta
+            </span>
+          </>
+        ) : isPureStructureOnly ? (
           <>
             <span className="structure-tokens-strikethrough">
               {!isTotalExact && '~'}

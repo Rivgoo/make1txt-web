@@ -34,6 +34,8 @@ export function QuickSettings() {
   const [editingPatternId, setEditingPatternId] = useState<string | null>(null);
   const [editPatternValue, setEditPatternValue] = useState('');
 
+  const [isExtExpanded, setIsExtExpanded] = useState(true);
+  const [isCustomRulesExpanded, setIsCustomRulesExpanded] = useState(false);
   const [isOptExpanded, setIsOptExpanded] = useState(false);
   const [isCSharpOptsExpanded, setIsCSharpOptsExpanded] = useState(false);
   const [newOptPattern, setNewOptPattern] = useState('');
@@ -147,82 +149,141 @@ export function QuickSettings() {
 
       {sortedExtensions.length > 0 && (
         <div className="qs-section">
-          <div className="qs-header">
-            <span className="qs-title"><IconFileCode size={16}/> {t('quickSettings.extensions')}</span>
-            <div className="qs-header-actions">
-              <Button variant="secondary" onClick={() => setAllExtensionsState(true)}>
-                <IconChecks size={14} /> {t('common.all')}
-              </Button>
-              <Button variant="secondary" onClick={() => setAllExtensionsState(false)}>
-                <IconSquareX size={14} /> {t('common.none')}
-              </Button>
+          <div
+            className="qs-header qs-collapsible-header"
+            role="button"
+            tabIndex={0}
+            aria-expanded={isExtExpanded}
+            onClick={() => setIsExtExpanded((v) => !v)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsExtExpanded((v) => !v);
+              }
+            }}
+          >
+            <span className="qs-title">
+              <IconFileCode size={16} />
+              {t('quickSettings.extensions')}
+              {!isExtExpanded && (
+                <span className="qs-count-badge">{sortedExtensions.length}</span>
+              )}
+            </span>
+            <div className="qs-header-right">
+              {isExtExpanded && (
+                <div
+                  className="qs-header-actions"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button variant="secondary" onClick={() => setAllExtensionsState(true)}>
+                    <IconChecks size={14} /> {t('common.all')}
+                  </Button>
+                  <Button variant="secondary" onClick={() => setAllExtensionsState(false)}>
+                    <IconSquareX size={14} /> {t('common.none')}
+                  </Button>
+                </div>
+              )}
+              {isExtExpanded ? (
+                <IconChevronDown size={16} className="opt-expand-icon" />
+              ) : (
+                <IconChevronRight size={16} className="opt-expand-icon" />
+              )}
             </div>
           </div>
-          <div className="extensions-container">
-            {sortedExtensions.map(([ext, stat]) => (
-              <button 
-                key={ext}
-                className={`ext-chip ${stat.isActive ? '' : 'inactive'}`}
-                onClick={() => toggleExtension(ext)}
-              >
-                {!stat.isActive && <IconEyeOff size={12} />}
-                {ext} <span className="ext-count">{stat.count}</span>
-              </button>
-            ))}
-          </div>
+          {isExtExpanded && (
+            <div className="extensions-container qs-collapsible-body">
+              {sortedExtensions.map(([ext, stat]) => (
+                <button
+                  key={ext}
+                  className={`ext-chip ${stat.isActive ? '' : 'inactive'}`}
+                  onClick={() => toggleExtension(ext)}
+                >
+                  {!stat.isActive && <IconEyeOff size={12} />}
+                  {ext} <span className="ext-count">{stat.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
       <div className="qs-section">
-        <div className="qs-header">
-          <span className="qs-title"><IconFilter size={16}/> {t('quickSettings.customRules')}</span>
+        <div
+          className="qs-header qs-collapsible-header"
+          role="button"
+          tabIndex={0}
+          aria-expanded={isCustomRulesExpanded}
+          onClick={() => setIsCustomRulesExpanded((v) => !v)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setIsCustomRulesExpanded((v) => !v);
+            }
+          }}
+        >
+          <span className="qs-title">
+            <IconFilter size={16} />
+            {t('quickSettings.customRules')}
+            {customPatterns.length > 0 && (
+              <span className="qs-count-badge">{customPatterns.length}</span>
+            )}
+          </span>
+          {isCustomRulesExpanded ? (
+            <IconChevronDown size={16} className="opt-expand-icon" />
+          ) : (
+            <IconChevronRight size={16} className="opt-expand-icon" />
+          )}
         </div>
-        
-        {customPatterns.length > 0 && (
-          <div className="patterns-list">
-            {customPatterns.map((p) => (
-              <div key={p.id} className={`pattern-item ${p.isActive ? '' : 'inactive'}`}>
-                {editingPatternId === p.id ? (
-                  <input 
-                    className="pattern-edit-input"
-                    autoFocus
-                    value={editPatternValue}
-                    onChange={(e) => setEditPatternValue(e.target.value)}
-                    onBlur={saveEditPattern}
-                    onKeyDown={(e) => e.key === 'Enter' && saveEditPattern()}
-                  />
-                ) : (
-                  <span style={{ cursor: 'pointer', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }} onClick={() => toggleCustomPattern(p.id)}>
-                    {p.pattern}
-                  </span>
-                )}
-                
-                {editingPatternId !== p.id && (
-                  <div className="pattern-actions">
-                    <button className="pattern-btn" onClick={() => moveCustomPattern(p.id, 'up')}><IconArrowUp size={14}/></button>
-                    <button className="pattern-btn" onClick={() => moveCustomPattern(p.id, 'down')}><IconArrowDown size={14}/></button>
-                    <button className="pattern-btn" onClick={() => startEditPattern(p.id, p.pattern)}><IconPencil size={14}/></button>
-                    <button className="pattern-btn" onClick={() => toggleCustomPattern(p.id)}><IconEyeOff size={14}/></button>
-                    <button className="pattern-btn danger" onClick={() => removeCustomPattern(p.id)}><IconTrash size={14}/></button>
+
+        {isCustomRulesExpanded && (
+          <div className="qs-collapsible-body qs-patterns-body">
+            {customPatterns.length > 0 && (
+              <div className="patterns-list">
+                {customPatterns.map((p) => (
+                  <div key={p.id} className={`pattern-item ${p.isActive ? '' : 'inactive'}`}>
+                    {editingPatternId === p.id ? (
+                      <input
+                        className="pattern-edit-input"
+                        autoFocus
+                        value={editPatternValue}
+                        onChange={(e) => setEditPatternValue(e.target.value)}
+                        onBlur={saveEditPattern}
+                        onKeyDown={(e) => e.key === 'Enter' && saveEditPattern()}
+                      />
+                    ) : (
+                      <span style={{ cursor: 'pointer', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }} onClick={() => toggleCustomPattern(p.id)}>
+                        {p.pattern}
+                      </span>
+                    )}
+
+                    {editingPatternId !== p.id && (
+                      <div className="pattern-actions">
+                        <button className="pattern-btn" onClick={() => moveCustomPattern(p.id, 'up')}><IconArrowUp size={14}/></button>
+                        <button className="pattern-btn" onClick={() => moveCustomPattern(p.id, 'down')}><IconArrowDown size={14}/></button>
+                        <button className="pattern-btn" onClick={() => startEditPattern(p.id, p.pattern)}><IconPencil size={14}/></button>
+                        <button className="pattern-btn" onClick={() => toggleCustomPattern(p.id)}><IconEyeOff size={14}/></button>
+                        <button className="pattern-btn danger" onClick={() => removeCustomPattern(p.id)}><IconTrash size={14}/></button>
+                      </div>
+                    )}
                   </div>
-                )}
+                ))}
               </div>
-            ))}
+            )}
+
+            <div className="pattern-input-group">
+              <input
+                className="pattern-input"
+                placeholder={t('quickSettings.placeholder')}
+                value={newPattern}
+                onChange={(e) => setNewPattern(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleAddPattern()}
+              />
+              <button className="pattern-btn" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0 8px' }} onClick={handleAddPattern}>
+                <IconPlus size={16} color="var(--accent-primary)"/>
+              </button>
+            </div>
           </div>
         )}
-
-        <div className="pattern-input-group">
-          <input 
-            className="pattern-input" 
-            placeholder={t('quickSettings.placeholder')} 
-            value={newPattern}
-            onChange={(e) => setNewPattern(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleAddPattern()}
-          />
-          <button className="pattern-btn" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '0 8px' }} onClick={handleAddPattern}>
-            <IconPlus size={16} color="var(--accent-primary)"/>
-          </button>
-        </div>
       </div>
 
       <div className="qs-section">

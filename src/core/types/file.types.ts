@@ -5,6 +5,11 @@ import type {
   HierarchicalOverrideSource,
 } from './csharp-compression.types';
 import type { ExportFormat, ZipExportSettings } from './zip-export.types';
+import type {
+  AiVerdictSource,
+  AiVerdictTier,
+} from '@/core/ai/domain/models/curation.types';
+import type { SavedAiFilterState } from '@/core/ai/domain/models/session.types';
 
 export interface FileSystemHandle {
   readonly kind: 'file' | 'directory';
@@ -12,7 +17,12 @@ export interface FileSystemHandle {
 }
 
 export type OutputMode = 'full' | 'structure-only';
-export type OutputModeSource = 'default' | 'direct' | 'inherited';
+export type OutputModeSource =
+  | 'default'
+  | 'direct'
+  | 'inherited'
+  | 'ai-direct'
+  | 'ai-inherited';
 
 export interface CompiledGitignoreRule {
   rawLine: string;
@@ -83,6 +93,12 @@ export interface FileNode {
   csharpCompressionLevel: CSharpCompressionLevel;
   csharpCompressionSource: HierarchicalOverrideSource;
   csharpCompressionAnchorPath: string | null;
+  // Orthogonal AI Filter Layer projection fields (computed purely by computeNodes)
+  aiVerdict: AiVerdictTier | null;
+  aiVerdictSource: AiVerdictSource;
+  aiAnchorPath: string | null;
+  isAiExcluded: boolean;
+  isAiDemotedToMeta: boolean;
 }
 
 export interface IdeSyncPayload {
@@ -111,6 +127,15 @@ export interface GeneratorStats {
   optimizationSavedTokens: number;
   compressedCSharpFiles: number;
   csharpLevelCounts: Record<CSharpCompressionLevel, number>;
+  // Orthogonal AI Filter telemetry (strictly non-double-counted)
+  aiExcludedFiles: number;
+  aiExcludedSavedBytes: number;
+  aiExcludedSavedTokens: number;
+  aiDemotedMetaFiles: number;
+  aiDemotedSavedBytes: number;
+  aiDemotedSavedTokens: number;
+  aiReviewFiles: number;
+  aiUnresolvedReviewFiles: number;
 }
 
 export interface TreeSymbols {
@@ -191,6 +216,8 @@ export interface SavedLocalFilters {
   defaultCSharpCompressionLevel?: CSharpCompressionLevel;
   csharpCompressionOverrides?: Record<string, CSharpCompressionLevel>;
   csharpCompressionOptions?: Partial<CSharpCompressionOptions>;
+  /** Optional portable, secret-free AI Context Filter rule snapshot. */
+  aiFilterState?: SavedAiFilterState;
 }
 
 export interface Profile {

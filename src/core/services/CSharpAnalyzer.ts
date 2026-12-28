@@ -1,4 +1,4 @@
-﻿import {
+import {
   treeSitterCSharpRuntime,
   type FullSyntaxNode,
   type FullSyntaxTree,
@@ -24,6 +24,65 @@ export interface FileMetaData {
   publicProperties: string[];
   publicFields: string[];
   usedTypes: Set<string>;
+}
+
+/**
+ * Structured-clone & Worker-safe projection of FileMetaData (`usedTypes` as string[]).
+ */
+export interface SerializedFileMetaData {
+  classes: TypeContract[];
+  interfaces: TypeContract[];
+  structs: TypeContract[];
+  records: TypeContract[];
+  enums: string[];
+  delegates: string[];
+  publicMethods: string[];
+  publicProperties: string[];
+  publicFields: string[];
+  usedTypes: string[];
+}
+
+export interface CSharpMetaFormatOptions {
+  /** 'full' preserves exact legacy export format; 'compact' uses sigils, stem elision & IDF pruning. */
+  verbosity: 'full' | 'compact';
+  /** Filename without extension (enables stem elision in compact mode). */
+  fileStem?: string;
+  /** Ubiquitous cross-cutting types omitted from per-file D: lists in compact mode. */
+  ubiquitousTypes?: ReadonlySet<string>;
+  /** Global document frequencies for sorting discriminative deps ascending by df(tau). */
+  typeDocumentFrequencies?: ReadonlyMap<string, number>;
+  /** Max discriminative deps per file in compact mode (default: 12). */
+  maxCompactDeps?: number;
+}
+
+export function serializeFileMetaData(meta: FileMetaData): SerializedFileMetaData {
+  return {
+    classes: meta.classes,
+    interfaces: meta.interfaces,
+    structs: meta.structs,
+    records: meta.records,
+    enums: meta.enums,
+    delegates: meta.delegates,
+    publicMethods: meta.publicMethods,
+    publicProperties: meta.publicProperties,
+    publicFields: meta.publicFields,
+    usedTypes: Array.from(meta.usedTypes),
+  };
+}
+
+export function deserializeFileMetaData(data: SerializedFileMetaData): FileMetaData {
+  return {
+    classes: data.classes,
+    interfaces: data.interfaces,
+    structs: data.structs,
+    records: data.records,
+    enums: data.enums,
+    delegates: data.delegates,
+    publicMethods: data.publicMethods,
+    publicProperties: data.publicProperties,
+    publicFields: data.publicFields,
+    usedTypes: new Set(data.usedTypes),
+  };
 }
 
 class CSharpAnalyzerService {
@@ -137,16 +196,24 @@ class CSharpAnalyzerService {
         for (let i = 0; i < node.childCount; i++) {
           const c = node.child(i);
           if (!c) continue;
-          
-          if (c.type === 'identifier') {
-            name = c.text;
-          } else if (c.type === 'parameter_list') {
+
+          if (c.type === 'parameter_list') {
             params = c.text.replace(/\s+/g, ' ');
+          } else if (c.type === 'identifier') {
+            // In tree-sitter C#, a named return type (`HydroNode`) is also an `identifier`
+            // preceding the method name `identifier` (`Query`). Capture the first as returnType
+            // when a subsequent identifier appears.
+            if (node.type === 'method_declaration' && name && !returnType) {
+              returnType = name;
+            }
+            name = c.text;
           } else if (
-            c.type !== 'modifier' && 
-            c.type !== 'block' && 
-            c.type !== 'type_parameter_list' && 
+            c.type !== 'modifier' &&
+            c.type !== 'block' &&
+            c.type !== 'arrow_expression_clause' &&
+            c.type !== 'type_parameter_list' &&
             c.type !== 'attribute_list' &&
+            c.type !== 'explicit_interface_specifier' &&
             !name
           ) {
             returnType = c.text;
@@ -188,10 +255,10 @@ class CSharpAnalyzerService {
               const vChild = c.child(j);
               if (!vChild) continue;
               if (vChild.type === 'variable_declarator') {
-                 const idNode = vChild.children.find((vc: SyntaxNode) => vc.type === 'identifier');
-                 if (idNode) name = idNode.text;
+                const idNode = vChild.children.find((vc: SyntaxNode) => vc.type === 'identifier');
+                if (idNode) name = idNode.text;
               } else if (vChild.type !== ',') {
-                 type = vChild.text;
+                type = vChild.text;
               }
             }
           }
@@ -214,7 +281,7 @@ class CSharpAnalyzerService {
   }
 
   private formatTypeContracts(contracts: TypeContract[]): string {
-    return contracts.map(c => {
+    return contracts.map((c) => {
       let str = c.name;
       if (c.baseClass) str += ` : ${c.baseClass}`;
       if (c.interfaces.length > 0) str += ` (${c.interfaces.join(', ')})`;
@@ -222,19 +289,109 @@ class CSharpAnalyzerService {
     }).join(' | ');
   }
 
-  formatTreeMetaData(meta: FileMetaData, globalRegistry: Set<string>): string {
+  private formatCompactMetaData(
+    meta: FileMetaData,
+    globalRegistry: ReadonlySet<string>,
+    ownTypes: ReadonlySet<string>,
+    options: CSharpMetaFormatOptions,
+  ): string {
+    const fileStem = options.fileStem;
+    const typeTokens: string[] = [];
+
+    const allContracts: TypeContract[] = [
+      ...meta.classes,
+      ...meta.interfaces,
+      ...meta.structs,
+      ...meta.records,
+    ];
+
+    for (const c of allContracts) {
+      const hasBase = Boolean(c.baseClass);
+      const hasIfaces = c.interfaces.length > 0;
+      const ifaceStr = hasIfaces ? `(${c.interfaces.join(',')})` : '';
+
+      if (fileStem && c.name === fileStem) {
+        // Stem elision: omit bare same-named primary type; emit `:Base(I1,I2)` when inheritance exists.
+        if (hasBase || hasIfaces) {
+          typeTokens.push(`:${c.baseClass ?? ''}${ifaceStr}`);
+        }
+      } else {
+        const baseStr = hasBase ? `:${c.baseClass}` : '';
+        typeTokens.push(`${c.name}${baseStr}${ifaceStr}`);
+      }
+    }
+
+    for (const enumName of meta.enums) {
+      if (!fileStem || enumName !== fileStem) {
+        typeTokens.push(enumName);
+      }
+    }
+
+    for (const delegateName of meta.delegates) {
+      if (!fileStem || delegateName !== fileStem) {
+        typeTokens.push(delegateName);
+      }
+    }
+
+    const ubiquitous = options.ubiquitousTypes;
+    const freqs = options.typeDocumentFrequencies;
+    const maxDeps = options.maxCompactDeps ?? 12;
+
+    const deps = Array.from(meta.usedTypes).filter(
+      (type) =>
+        globalRegistry.has(type) &&
+        !ownTypes.has(type) &&
+        !(ubiquitous && ubiquitous.has(type)),
+    );
+
+    if (deps.length > 1) {
+      deps.sort((a, b) => {
+        const fa = freqs?.get(a) ?? Number.MAX_SAFE_INTEGER;
+        const fb = freqs?.get(b) ?? Number.MAX_SAFE_INTEGER;
+        if (fa !== fb) return fa - fb;
+        return a.localeCompare(b);
+      });
+    }
+
+    const parts: string[] = [];
+    if (typeTokens.length > 0) {
+      parts.push(`T:${typeTokens.join(',')}`);
+    }
+
+    if (deps.length > 0) {
+      if (deps.length > maxDeps) {
+        const shown = deps.slice(0, maxDeps);
+        parts.push(`D:${shown.join(',')},+${deps.length - maxDeps}`);
+      } else {
+        parts.push(`D:${deps.join(',')}`);
+      }
+    }
+
+    if (parts.length === 0) return '';
+    return ` | ${parts.join(' | ')}`;
+  }
+
+  formatTreeMetaData(
+    meta: FileMetaData,
+    globalRegistry: ReadonlySet<string>,
+    options?: CSharpMetaFormatOptions,
+  ): string {
     // Collect all types defined strictly in this file so it does not depend on itself
     const ownTypes = new Set<string>([
-      ...meta.classes.map(c => c.name),
-      ...meta.interfaces.map(i => i.name),
-      ...meta.structs.map(s => s.name),
-      ...meta.records.map(r => r.name),
+      ...meta.classes.map((c) => c.name),
+      ...meta.interfaces.map((i) => i.name),
+      ...meta.structs.map((s) => s.name),
+      ...meta.records.map((r) => r.name),
       ...meta.enums,
-      ...meta.delegates
+      ...meta.delegates,
     ]);
 
-    const dependencies = Array.from(meta.usedTypes).filter(type => 
-      globalRegistry.has(type) && !ownTypes.has(type)
+    if (options?.verbosity === 'compact') {
+      return this.formatCompactMetaData(meta, globalRegistry, ownTypes, options);
+    }
+
+    const dependencies = Array.from(meta.usedTypes).filter(
+      (type) => globalRegistry.has(type) && !ownTypes.has(type),
     );
 
     const parts: string[] = [];
@@ -274,7 +431,10 @@ class CSharpAnalyzerService {
     if (meta.publicMethods.length > 0) {
       const maxMethods = 5;
       const methodsToShow = meta.publicMethods.slice(0, maxMethods);
-      const suffix = meta.publicMethods.length > maxMethods ? `, ... +${meta.publicMethods.length - maxMethods}` : '';
+      const suffix =
+        meta.publicMethods.length > maxMethods
+          ? `, ... +${meta.publicMethods.length - maxMethods}`
+          : '';
       parts.push(`Methods: ${methodsToShow.join(', ')}${suffix}`);
     }
 
@@ -282,7 +442,7 @@ class CSharpAnalyzerService {
       parts.push(`Deps: ${dependencies.join(', ')}`);
     }
 
-    if (parts.length === 0) return ''; 
+    if (parts.length === 0) return '';
 
     return ` -> [ ${parts.join(' ✦ ')} ]`;
   }

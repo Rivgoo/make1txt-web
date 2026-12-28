@@ -1,0 +1,71 @@
+.ai-popover-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.ai-action-trigger {
+  color: var(--ai-primary);
+}
+
+.ai-action-trigger.is-override {
+  border-color: var(--ai-keep-override-border);
+  background: var(--ai-keep-override-bg);
+  color: var(--ai-keep-override);
+}
+
+.ai-inline-popover {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  margin-top: 2px;
+  background-color: var(--bg-panel);
+  border: 1px solid var(--ai-primary-border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  white-space: nowrap;
+}
+
+.ai-pop-btn {
+  padding: 2px 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  border-radius: 3px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.ai-pop-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.ai-pop-btn.is-keep.is-active {
+  color: var(--ai-keep-override);
+  border-color: var(--ai-keep-override-border);
+  background: var(--ai-keep-override-bg);
+}
+
+.ai-pop-btn.is-review.is-active {
+  color: var(--ai-review);
+  border-color: var(--ai-review-border);
+  background: var(--ai-review-bg);
+}
+
+.ai-pop-btn.is-exclude.is-active {
+  color: var(--ai-exclude);
+  border-color: var(--ai-exclude-border);
+  background: var(--ai-exclude-bg);
+}
+
+.ai-pop-btn.is-reset {
+  color: var(--ai-primary-strong);
+  border-color: var(--ai-primary-border);
+}

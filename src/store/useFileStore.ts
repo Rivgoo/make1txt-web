@@ -7,6 +7,7 @@ import { createSelectionSlice } from './slices/selection.slice';
 import { createTokenizationSlice } from './slices/tokenization.slice';
 import { createProfilesSlice } from './slices/profiles.slice';
 import { createOptimizationSlice } from './slices/optimization.slice';
+import { createAiFilterSlice } from './slices/ai-filter.slice';
 
 export * from './store.types';
 export * from './constants';
@@ -18,5 +19,6 @@ export const useFileStore = create<FileStore>()((...a) => ({
   ...createSelectionSlice(...a),
   ...createTokenizationSlice(...a),
   ...createProfilesSlice(...a),
-  ...createOptimizationSlice(...a)
+  ...createOptimizationSlice(...a),
+  ...createAiFilterSlice(...a),
 }));

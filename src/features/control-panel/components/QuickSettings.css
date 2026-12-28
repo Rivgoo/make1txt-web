@@ -19,6 +19,40 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--spacing-xs);
+}
+
+.qs-collapsible-header {
+  cursor: pointer;
+  user-select: none;
+}
+
+.qs-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qs-count-badge {
+  font-size: 0.68rem;
+  font-family: monospace;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  padding: 1px 6px;
+  margin-left: 4px;
+}
+
+.qs-collapsible-body {
+  animation: slideDownFade 0.18s ease-out forwards;
+}
+
+.qs-patterns-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
 }
 
 .qs-header-actions {

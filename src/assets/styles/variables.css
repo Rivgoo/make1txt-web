@@ -4,17 +4,17 @@
   --bg-panel: #191919;     /* ~25,25,25 */
   --bg-surface: #222222;
   --bg-hover: #2e2e2e;
-  
+
   --text-primary: #f5f5f5;
   --text-secondary: #a0a0a0;
   --text-muted: #666666;
-  
+
   --accent-primary: #ff7a00; /* Яскраво-оранжевий */
   --accent-hover: #e06b00;
-  
+
   --border-color: #333333;
   --border-focus: #ff7a00;
-  
+
   --danger: #ef4444;
   --success: #10b981;
   --warning: #f59e0b;
@@ -48,12 +48,46 @@
   --comp-l4-bg: rgba(168, 85, 247, 0.12);
   --comp-l4-border: rgba(168, 85, 247, 0.45);
 
+  /* AI Context Filter — Standard Brand Orange Palette (matches --accent-primary #ff7a00) */
+  --ai-primary: #ff8f26;                    /* Text/icon on #141414 — CR ~7.5:1 (AA+) */
+  --ai-primary-strong: #ffb066;             /* Emphasized text on dark — CR ~10.2:1 (AAA) */
+  --ai-primary-solid: #d95a00;              /* Button fill w/ #ffffff text (matches .generate-btn) */
+  --ai-primary-solid-hover: #ff7a00;        /* Button hover fill */
+  --ai-primary-bg: rgba(255, 122, 0, 0.14);
+  --ai-primary-bg-subtle: rgba(255, 122, 0, 0.06);
+  --ai-primary-border: rgba(255, 122, 0, 0.45);
+
+  /* Tier-2 AI Demoted to Meta-Only (Warm Orange — distinct from manual Sky Cyan #38bdf8) */
+  --ai-meta: #ff9a3c;
+  --ai-meta-muted: rgba(255, 154, 60, 0.72);
+  --ai-meta-bg: rgba(255, 122, 0, 0.09);
+  --ai-meta-bg-inherited: rgba(255, 122, 0, 0.04);
+  --ai-meta-border: rgba(255, 122, 0, 0.40);
+
+  /* Tier-2 AI Hard Excluded (Rose-400, Hue ~351deg — distinct from #ef4444 error red) */
+  --ai-exclude: #fb7185;                    /* Text/icon on #141414 — CR ~6.84:1 (AA+) */
+  --ai-exclude-muted: rgba(251, 113, 133, 0.68);
+  --ai-exclude-bg: rgba(244, 63, 94, 0.08);
+  --ai-exclude-bg-inherited: rgba(244, 63, 94, 0.035);
+  --ai-exclude-border: rgba(251, 113, 133, 0.42);
+
+  /* Tier-1 AI Uncertain / Review (Yellow-400, Hue ~48deg — distinct from Amber #f59e0b) */
+  --ai-review: #facc15;                     /* Text/icon on #141414 — CR ~12.03:1 (AAA) */
+  --ai-review-bg: rgba(250, 204, 21, 0.10);
+  --ai-review-bg-inherited: rgba(250, 204, 21, 0.04);
+  --ai-review-border: rgba(250, 204, 21, 0.42);
+
+  /* L3 Manual User AI Override: Force Keep (Teal-400, Hue ~172deg) */
+  --ai-keep-override: #2dd4bf;              /* Text/icon on #141414 — CR ~9.89:1 (AAA) */
+  --ai-keep-override-bg: rgba(45, 212, 191, 0.10);
+  --ai-keep-override-border: rgba(45, 212, 191, 0.42);
+
   --spacing-xs: 0.25rem;
   --spacing-sm: 0.5rem;
   --spacing-md: 1rem;
   --spacing-lg: 1.5rem;
   --spacing-xl: 2rem;
-  
+
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;

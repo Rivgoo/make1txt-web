@@ -25,6 +25,33 @@ import { pruneOrphanedOutputOverrides } from '@/core/utils/output-mode.utils';
 import { pruneOrphanedOverrides } from '@/core/utils/hierarchical-override.utils';
 import { DEFAULT_CSHARP_COMPRESSION_OPTIONS } from '@/core/constants/csharp-compression.constants';
 import { computeOptimizationHash } from '@/core/utils/optimization.utils';
+import { DEFAULT_FILE_NODE_AI_FIELDS } from '@/core/utils/node-eligibility.utils';
+import { getAiContainer } from '@/core/ai/aiContainer';
+import { DEFAULT_AI_DISPOSITION_POLICY } from '@/core/ai/domain/models/curation.types';
+import { buildCompiledRuleSetFromSavedState } from './ai-filter.slice';
+
+function invalidateAiMetaCacheForChangedIds(
+  oldNodes: readonly FileNode[],
+  reconciledNodes: readonly FileNode[],
+  deletedNodeIds: ReadonlySet<string>,
+  dirtyNodeIds: ReadonlySet<string>,
+): void {
+  if (deletedNodeIds.size === 0 && dirtyNodeIds.size === 0) return;
+  const affectedPaths = new Set<string>();
+  for (const n of oldNodes) {
+    if (deletedNodeIds.has(n.id) || dirtyNodeIds.has(n.id)) {
+      affectedPaths.add(n.relativePath);
+    }
+  }
+  for (const n of reconciledNodes) {
+    if (dirtyNodeIds.has(n.id)) {
+      affectedPaths.add(n.relativePath);
+    }
+  }
+  if (affectedPaths.size > 0) {
+    getAiContainer().csharpMetaCache.invalidatePaths(affectedPaths);
+  }
+}
 
 export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlice> = (set, get) => ({
   nodes: [],
@@ -123,6 +150,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         csharpCompressionLevel: 'none',
         csharpCompressionSource: 'default',
         csharpCompressionAnchorPath: null,
+        ...DEFAULT_FILE_NODE_AI_FIELDS,
       };
 
       const rawChildren = await readDirectoryRecursively(
@@ -139,9 +167,10 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       );
 
       const freshlyScannedNodes = [rootNode, ...rawChildren];
+      const previousNodes = get().nodes;
 
       const { reconciledNodes, dirtyNodeIds, deletedNodeIds, stats } = reconcileFileTree({
-        oldNodes: get().nodes,
+        oldNodes: previousNodes,
         newScannedNodes: freshlyScannedNodes,
         globalSettings,
         localFilters: get().localFilters,
@@ -149,6 +178,12 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       });
 
       get().pruneAndInvalidateTokens(deletedNodeIds, dirtyNodeIds);
+      invalidateAiMetaCacheForChangedIds(
+        previousNodes,
+        reconciledNodes,
+        deletedNodeIds,
+        dirtyNodeIds,
+      );
 
       const currentPreview = get().previewNode;
       if (currentPreview) {
@@ -181,6 +216,13 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       const prunedCsOverrides = pruneOrphanedOverrides(
         get().localFilters.csharpCompressionOverrides ?? {},
         existingPaths,
+      );
+
+      // Reconcile orthogonal AI filter state (prune dead overrides/grounding targets & flag drift)
+      get().reconcileAiFilterOnResync(
+        existingPaths,
+        stats.addedCount,
+        stats.deletedCount,
       );
 
       const nextState = {
@@ -289,8 +331,9 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         ...rawChildren,
       ];
 
+      const previousNodes = get().nodes;
       const { reconciledNodes, dirtyNodeIds, deletedNodeIds, stats } = reconcileFileTree({
-        oldNodes: get().nodes,
+        oldNodes: previousNodes,
         newScannedNodes: freshlyScannedSubtree,
         targetSubtreeRootPath: targetNode.relativePath,
         globalSettings,
@@ -299,6 +342,12 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       });
 
       get().pruneAndInvalidateTokens(deletedNodeIds, dirtyNodeIds);
+      invalidateAiMetaCacheForChangedIds(
+        previousNodes,
+        reconciledNodes,
+        deletedNodeIds,
+        dirtyNodeIds,
+      );
 
       const currentPreview = get().previewNode;
       if (currentPreview) {
@@ -346,6 +395,12 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         existingPaths,
       );
 
+      get().reconcileAiFilterOnResync(
+        existingPaths,
+        stats.addedCount,
+        stats.deletedCount,
+      );
+
       const nextState = {
         ...get(),
         nodes: reconciledNodes,
@@ -377,6 +432,8 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     if (get().isLoading) throw new Error('ALREADY_LOADING');
 
     get().cancelTokenization();
+    get().resetWorkspaceAiFilterState();
+    getAiContainer().csharpMetaCache.clear();
 
     set({
       isLoading: true,
@@ -443,6 +500,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         csharpCompressionLevel: 'none',
         csharpCompressionSource: 'default',
         csharpCompressionAnchorPath: null,
+        ...DEFAULT_FILE_NODE_AI_FIELDS,
       };
 
       rawNodes.push(rootNode);
@@ -481,6 +539,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
               csharpCompressionLevel: 'none',
               csharpCompressionSource: 'default',
               csharpCompressionAnchorPath: null,
+              ...DEFAULT_FILE_NODE_AI_FIELDS,
             };
             rawNodes.push(dirNode);
             dirMap.set(currentPath, dirNode);
@@ -510,6 +569,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
           csharpCompressionLevel: 'none',
           csharpCompressionSource: 'default',
           csharpCompressionAnchorPath: null,
+          ...DEFAULT_FILE_NODE_AI_FIELDS,
         });
       });
 
@@ -524,9 +584,10 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
       const currentChoice = get().localFilters?.enableCSharpAnalysis ?? true;
       const finalEnableCSharp = hasCsFiles ? currentChoice : false;
 
+      const resolvedProjectName = projectName || 'project';
       const initialState = {
         ...get(),
-        syncProjectName: projectName || 'project',
+        syncProjectName: resolvedProjectName,
         gitignoreSources,
         gitignoreScopes,
         isRestoredFromProfile: false,
@@ -542,6 +603,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
       set({ ...initialState, ...recompileAndRecalculate(initialState) });
       get().evaluateTokenization();
+      void get().loadAiSessionHistoryForWorkspace(resolvedProjectName);
     } catch (error) {
       set({ isLoading: false, scannedFilesCount: 0, sourceMode: 'browser-fs' });
       throw error;
@@ -561,6 +623,9 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
     await verifyAndProbeDirectory(handle);
 
     get().cancelTokenization();
+    get().resetWorkspaceAiFilterState();
+    getAiContainer().csharpMetaCache.clear();
+
     const controller = new AbortController();
 
     set({
@@ -624,6 +689,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
         csharpCompressionLevel: 'none',
         csharpCompressionSource: 'default',
         csharpCompressionAnchorPath: null,
+        ...DEFAULT_FILE_NODE_AI_FIELDS,
       };
 
       const rawChildren = await readDirectoryRecursively(
@@ -648,6 +714,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
       let localFiltersToApply: Partial<LocalFilters> = {};
       let migrationReport = get().lastMigrationReport;
+      let restoredAiPatch: Partial<FileStore> = {};
 
       if (applyProfile) {
         const oldRoot = applyProfile.directoryName ?? null;
@@ -680,6 +747,26 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
             ...(savedFilters.csharpCompressionOptions ?? {}),
           },
         };
+
+        if (savedFilters.aiFilterState) {
+          const savedAi = savedFilters.aiFilterState;
+          const filePaths = rawNodes
+            .filter((n) => !n.isDirectory)
+            .map((n) => n.relativePath);
+          restoredAiPatch = {
+            isAiFilterActive: savedAi.isActive,
+            activeAiSession: null,
+            aiCompiledRuleSet: buildCompiledRuleSetFromSavedState(savedAi, filePaths),
+            aiDispositionPolicy: {
+              ...DEFAULT_AI_DISPOSITION_POLICY,
+              ...savedAi.dispositionPolicy,
+            },
+            aiUserOverrides: { ...savedAi.userOverrides },
+            showAiExcludedInTree: savedAi.showAiExcludedInTree ?? true,
+            aiRestoredTaskSummary: savedAi.taskSummary ?? null,
+            aiRestoredModelId: savedAi.modelId ?? null,
+          };
+        }
 
         if (shouldRebase) {
           const existingPaths = new Set(rawNodes.map((n) => n.relativePath));
@@ -715,6 +802,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
       const initialState = {
         ...get(),
+        ...restoredAiPatch,
         rootHandle: handle,
         gitignoreSources: scanContext.gitignoreSources,
         gitignoreScopes: scanContext.gitignoreScopes,
@@ -755,6 +843,7 @@ export const createDirectorySlice: StateCreator<FileStore, [], [], DirectorySlic
 
       set({ ...initialState, ...recompileAndRecalculate(initialState) });
       get().evaluateTokenization();
+      void get().loadAiSessionHistoryForWorkspace(handle.name);
     } catch (error) {
       set({ isLoading: false, scannedFilesCount: 0, abortController: null });
       if (error instanceof Error && error.message === 'Scanning cancelled') {

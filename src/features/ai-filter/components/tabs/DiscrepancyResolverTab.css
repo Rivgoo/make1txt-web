@@ -1,0 +1,301 @@
+.ai-disc-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.ai-disc-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px var(--spacing-md);
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.ai-disc-summary-text {
+  font-size: 0.78rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-secondary);
+}
+
+.ai-disc-batch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--ai-primary-solid);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ai-disc-batch-btn:hover {
+  background-color: var(--ai-primary-solid-hover);
+}
+
+.ai-disc-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--spacing-md);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background-color: var(--bg-root);
+}
+
+.ai-disc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
+.ai-disc-card--high {
+  border-left: 3px solid var(--success);
+}
+
+.ai-disc-card--ambiguous,
+.ai-disc-card--fuzzy {
+  border-left: 3px solid var(--ai-review);
+}
+
+.ai-disc-card--ghost {
+  border-left: 3px solid var(--ai-exclude);
+}
+
+.ai-disc-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-disc-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 2px 7px;
+  border-radius: 3px;
+}
+
+.ai-disc-badge--high {
+  color: var(--success);
+  background-color: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.ai-disc-badge--warn {
+  color: var(--ai-review);
+  background-color: var(--ai-review-bg);
+  border: 1px solid var(--ai-review-border);
+}
+
+.ai-disc-badge--ghost {
+  color: var(--ai-exclude);
+  background-color: var(--ai-exclude-bg);
+  border: 1px solid var(--ai-exclude-border);
+}
+
+.ai-disc-bucket-tag {
+  font-size: 0.7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-muted);
+}
+
+.ai-disc-path-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.78rem;
+  flex-wrap: wrap;
+}
+
+.ai-disc-path-label {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  min-width: 74px;
+}
+
+.ai-disc-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.ai-disc-code--raw {
+  color: var(--text-secondary);
+}
+
+.ai-disc-seg-changed {
+  color: var(--success);
+  background-color: rgba(16, 185, 129, 0.14);
+  border-radius: 3px;
+  padding: 0 3px;
+  font-weight: 700;
+}
+
+.ai-disc-glob-warn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: var(--radius-sm);
+  background-color: var(--ai-review-bg);
+  border: 1px solid var(--ai-review-border);
+  color: var(--ai-review);
+  font-size: 0.74rem;
+}
+
+.ai-disc-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-left: 6px;
+}
+
+.ai-disc-cand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-root);
+  border: 1px solid var(--border-color);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.ai-disc-cand-row:hover {
+  border-color: var(--ai-primary-border);
+}
+
+.ai-disc-cand-row input {
+  accent-color: var(--ai-primary-solid);
+  flex-shrink: 0;
+}
+
+.ai-disc-cand-path {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-primary);
+  word-break: break-all;
+}
+
+.ai-disc-cand-meta {
+  font-size: 0.7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ai-disc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.ai-disc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-root);
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.ai-disc-btn:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--text-muted);
+}
+
+.ai-disc-btn--primary {
+  background-color: var(--ai-primary-solid);
+  border-color: var(--ai-primary-solid);
+  color: #ffffff;
+}
+
+.ai-disc-btn--primary:hover:not(:disabled) {
+  background-color: var(--ai-primary-solid-hover);
+}
+
+.ai-disc-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ai-disc-resolved-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  width: 100%;
+  text-align: left;
+}
+
+.ai-disc-resolved-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ai-disc-resolved-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  font-size: 0.74rem;
+}
+
+.ai-disc-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: var(--spacing-xl);
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.ai-disc-empty h4 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.96rem;
+}
+
+.ai-disc-empty p {
+  margin: 0;
+  font-size: 0.82rem;
+  max-width: 440px;
+}

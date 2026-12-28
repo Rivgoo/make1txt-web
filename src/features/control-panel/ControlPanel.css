@@ -76,6 +76,14 @@
   color: var(--structure-only);
 }
 
+.stat-rose {
+  color: var(--ai-exclude);
+}
+
+.stat-indigo {
+  color: var(--ai-primary-strong);
+}
+
 /* Output Format Segmented Control */
 .export-footer-stack {
   display: flex;

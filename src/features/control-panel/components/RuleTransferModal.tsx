@@ -95,6 +95,8 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
     copyProfileRulesToClipboard,
     pasteRulesFromClipboard,
     localFilters,
+    aiCompiledRuleSet,
+    aiUserOverrides,
     rootHandle,
     nodes,
   } = useFileStore();
@@ -147,6 +149,9 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
   const categoryCounts = useMemo(() => {
     if (targetProfile) {
       const f = targetProfile.localFilters;
+      const aiRules =
+        Object.keys(f.aiFilterState?.ruleMap ?? {}).length +
+        Object.keys(f.aiFilterState?.userOverrides ?? {}).length;
       return {
         hiddenExts: f.hiddenExtensions?.length ?? 0,
         customPatterns: f.customPatterns?.length ?? 0,
@@ -154,9 +159,13 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
         optRules: f.optimizationRules?.length ?? 0,
         csLevel: f.defaultCSharpCompressionLevel ?? 'compact',
         csOverrides: Object.keys(f.csharpCompressionOverrides ?? {}).length,
+        aiRules,
       };
     }
     const hiddenExts = Object.values(localFilters.extensions).filter((s) => !s.isActive).length;
+    const aiRules =
+      Object.keys(aiCompiledRuleSet?.ruleMap ?? {}).length +
+      Object.keys(aiUserOverrides).length;
     return {
       hiddenExts,
       customPatterns: localFilters.customPatterns.length,
@@ -164,8 +173,9 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
       optRules: localFilters.optimizationRules.length,
       csLevel: localFilters.defaultCSharpCompressionLevel ?? 'compact',
       csOverrides: Object.keys(localFilters.csharpCompressionOverrides ?? {}).length,
+      aiRules,
     };
-  }, [targetProfile, localFilters]);
+  }, [targetProfile, localFilters, aiCompiledRuleSet, aiUserOverrides]);
 
   const parsedBundleResult = useMemo((): {
     bundle: PortableRulesBundle | null;
@@ -188,6 +198,16 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
     setSelectedCategories((prev) =>
       prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat],
     );
+  };
+
+  const getCategoryTitle = (cat: RuleCategoryKey): string => {
+    if (cat === 'aiFilterRules') {
+      return t(
+        'profiles.ruleTransfer.categories.aiFilterRules',
+        'AI Context Filter Rules',
+      );
+    }
+    return t(`profiles.ruleTransfer.categories.${cat}`);
   };
 
   const getCategoryDesc = (cat: RuleCategoryKey): string => {
@@ -217,6 +237,12 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
         });
       case 'viewAndTreeToggles':
         return t('profiles.ruleTransfer.categories.viewAndTreeTogglesDesc');
+      case 'aiFilterRules':
+        return t(
+          'profiles.ruleTransfer.categories.aiFilterRulesDesc',
+          '{{count}} rule(s) & override(s) (no API keys)',
+          { count: categoryCounts.aiRules },
+        );
     }
   };
 
@@ -324,7 +350,7 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
                   />
                   <div className="rtm-category-text">
                     <span className="rtm-category-title">
-                      {t(`profiles.ruleTransfer.categories.${cat}`)}
+                      {getCategoryTitle(cat)}
                     </span>
                     <span className="rtm-category-desc">{getCategoryDesc(cat)}</span>
                   </div>
@@ -375,7 +401,7 @@ function RuleTransferModalContent({ mode, targetProfile, onClose }: ContentProps
               <div className="rtm-detected-chips">
                 {parsedBundleResult.bundle.categories.map((cat) => (
                   <span key={cat} className="rtm-chip">
-                    {t(`profiles.ruleTransfer.categories.${cat}`)}
+                    {getCategoryTitle(cat)}
                   </span>
                 ))}
               </div>

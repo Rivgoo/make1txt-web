@@ -4,7 +4,8 @@ import {
   IconFolder, IconFileText, IconCircleCheck, IconCircleDashed,
   IconWeight, IconClock, IconRoute, IconFiles, IconLoader2, IconX,
   IconEye, IconEyeOff, IconWorld, IconMapPin, IconMapPinOff, IconCopy, IconCpu, IconWand, IconRefresh,
-  IconChecks, IconSquareX, IconBinaryTree, IconArrowBackUp, IconAlertTriangle
+  IconChecks, IconSquareX, IconBinaryTree, IconArrowBackUp, IconAlertTriangle,
+  IconSparkles, IconPin, IconHelpCircle
 } from '@tabler/icons-react';
 import type { FileNode, IgnoreInfo } from '@/core/types/file.types';
 import type { FolderStat } from '@/store/useFileStore';
@@ -39,7 +40,9 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
     localFilters, toggleExtension, toggleLocalPathIgnore, baseMetricsMap, optimizedMetricsMap, appliedOptimizationHash, appliedOptimizationRules,
     setNodeOutputMode, clearNodeOutputModeOverride,
     setNodeCSharpCompressionLevel, clearNodeCSharpCompressionOverride,
-    resyncSubtree, isResyncing
+    resyncSubtree, isResyncing,
+    isAiFilterActive, aiCompiledRuleSet, aiDispositionPolicy,
+    setNodeAiOverride, clearNodeAiOverride
   } = useFileStore();
 
   const { showToast } = useToast();
@@ -517,6 +520,59 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
               </>
             )}
 
+            {isAiFilterActive && !node.isIgnored && node.depth > 0 && (
+              <>
+                <div className="context-menu-divider" />
+                <div className="context-menu-section-title">
+                  {t('aiFilter.contextMenu.sectionTitle')}
+                </div>
+                <button
+                  className="context-menu-action action-ai-keep"
+                  onClick={() => {
+                    setNodeAiOverride(node.relativePath, 'keep');
+                    onClose();
+                  }}
+                >
+                  <IconPin size={18} />
+                  {t('aiFilter.actions.forceKeep')}
+                </button>
+                <button
+                  className="context-menu-action action-ai-review"
+                  onClick={() => {
+                    setNodeAiOverride(node.relativePath, 'review');
+                    onClose();
+                  }}
+                >
+                  <IconHelpCircle size={18} />
+                  {t('aiFilter.actions.markReview')}
+                </button>
+                <button
+                  className="context-menu-action action-ai-exclude"
+                  onClick={() => {
+                    setNodeAiOverride(node.relativePath, 'exclude');
+                    onClose();
+                  }}
+                >
+                  <IconSparkles size={18} />
+                  {aiDispositionPolicy.onExclude === 'demote_to_meta_only'
+                    ? t('aiFilter.actions.forceExcludeMeta')
+                    : t('aiFilter.actions.forceExcludeHide')}
+                </button>
+                {node.aiVerdictSource === 'user_override' && (
+                  <button
+                    className="context-menu-action"
+                    onClick={() => {
+                      clearNodeAiOverride(node.relativePath);
+                      onClose();
+                    }}
+                  >
+                    <IconArrowBackUp size={18} />
+                    {t('aiFilter.actions.resetVerdict')}
+                  </button>
+                )}
+              </>
+            )}
+
             <div className="context-menu-divider" />
             <div className="context-menu-section-title">{t('browser.localFilters')}</div>
 
@@ -624,6 +680,50 @@ export function FileContextMenu({ x, y, node, folderStat, onClose }: FileContext
                 </span>
               </div>
             </div>
+
+            {isAiFilterActive && !node.isIgnored && node.depth > 0 && (
+              <div className="meta-row">
+                <IconSparkles
+                  size={16}
+                  className="meta-icon"
+                  style={{
+                    color:
+                      node.aiVerdictSource === 'user_override'
+                        ? 'var(--ai-keep-override)'
+                        : node.isAiExcluded
+                          ? 'var(--ai-exclude)'
+                          : node.aiVerdict === 'review'
+                            ? 'var(--ai-review)'
+                            : 'var(--ai-primary)',
+                  }}
+                />
+                <div className="meta-details">
+                  <span className="meta-label">
+                    {t('aiFilter.contextMenu.verdictLabel')}
+                  </span>
+                  <span className="meta-value">
+                    <strong>{(node.aiVerdict ?? 'keep').toUpperCase()}</strong>
+                    {' · '}
+                    {node.aiVerdictSource === 'user_override'
+                      ? t('aiFilter.contextMenu.sourceUserOverride')
+                      : node.aiVerdictSource === 'ai_inherited' && node.aiAnchorPath
+                        ? t('aiFilter.contextMenu.sourceInherited', {
+                            path: node.aiAnchorPath,
+                          })
+                        : node.aiVerdictSource === 'ai_direct'
+                          ? t('aiFilter.contextMenu.sourceDirect')
+                          : t('aiFilter.contextMenu.sourceDefault')}
+                    {(() => {
+                      const reason =
+                        aiCompiledRuleSet?.ruleMetadataMap[
+                          node.aiAnchorPath ?? node.relativePath
+                        ]?.reason;
+                      return reason ? ` — ${reason}` : '';
+                    })()}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {isOptimized && (
               <div className="meta-row">

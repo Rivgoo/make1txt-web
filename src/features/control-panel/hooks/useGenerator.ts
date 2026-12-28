@@ -10,6 +10,7 @@ import type {
   ZipTreeGenerationInput,
 } from '@/core/types/zip-export.types';
 import { generateTextTree } from '@/core/utils/tree.utils';
+import { isFileInFinalBundle } from '@/core/utils/node-eligibility.utils';
 import { runBundleGeneration } from '@/core/services/BundleGeneratorEngine';
 
 export function useGenerator() {
@@ -82,6 +83,7 @@ export function useGenerator() {
       parentId: n.parentId,
       isSelected: n.isSelected,
       isIgnored: n.isIgnored,
+      isAiExcluded: n.isAiExcluded,
       outputMode: n.outputMode,
       outputModeSource: n.outputModeSource,
     }));
@@ -94,7 +96,7 @@ export function useGenerator() {
         parentById.set(n.id, n.parentId);
       }
       for (const n of nodes) {
-        if (!n.isDirectory && n.isSelected && !n.isIgnored && n.outputMode === 'full') {
+        if (isFileInFinalBundle(n) && n.outputMode === 'full') {
           let curr = n.parentId;
           while (curr && !dirsWithSelectedContent.has(curr)) {
             dirsWithSelectedContent.add(curr);
@@ -108,6 +110,7 @@ export function useGenerator() {
           n.depth > 0 &&
           n.isSelected &&
           !n.isIgnored &&
+          !n.isAiExcluded &&
           n.outputMode === 'full' &&
           !dirsWithSelectedContent.has(n.id)
         ) {
@@ -135,7 +138,7 @@ export function useGenerator() {
       const activeFormat: ExportFormat = formatOverride ?? globalSettings.exportFormat ?? 'txt';
 
       const selectedFiles = nodes
-        .filter((n) => n.isSelected && !n.isIgnored && !n.isDirectory)
+        .filter(isFileInFinalBundle)
         .map((n) => ({
           handle: n.handle as FileSystemFileHandle | null,
           path: n.relativePath,

@@ -12,6 +12,7 @@ import {
   type ScopeEntry,
 } from './IgnoreService';
 import { getFileExtension } from '../utils/stats.utils';
+import { DEFAULT_FILE_NODE_AI_FIELDS } from '../utils/node-eligibility.utils';
 
 const MAX_DEPTH = 100;
 const MAX_GITIGNORE_BYTES = 512 * 1024;
@@ -270,6 +271,7 @@ export async function readDirectoryRecursively(
         csharpCompressionLevel: 'none',
         csharpCompressionSource: 'default',
         csharpCompressionAnchorPath: null,
+        ...DEFAULT_FILE_NODE_AI_FIELDS,
       });
 
       const children = await readDirectoryRecursively(
@@ -310,6 +312,7 @@ export async function readDirectoryRecursively(
           csharpCompressionLevel: 'none',
           csharpCompressionSource: 'default',
           csharpCompressionAnchorPath: null,
+          ...DEFAULT_FILE_NODE_AI_FIELDS,
         });
       } catch (err) {
         scanContext?.scanErrors.push({

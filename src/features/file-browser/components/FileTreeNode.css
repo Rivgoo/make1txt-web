@@ -438,3 +438,151 @@
 .cs-pop-btn.active.level-l2 { color: var(--comp-l2); border-color: var(--comp-l2); background: var(--comp-l2-bg); }
 .cs-pop-btn.active.level-l3 { color: var(--comp-l3); border-color: var(--comp-l3); background: var(--comp-l3-bg); }
 .cs-pop-btn.active.level-l4 { color: var(--comp-l4); border-color: var(--comp-l4); background: var(--comp-l4-bg); }
+
+/* AI Context Filter Orthogonal Tree Visual Grammar (SPEC-06 §12.1) */
+.tree-node--ai-keep-override {
+  background-color: var(--ai-keep-override-bg);
+  box-shadow: inset 2px 0 0 var(--ai-keep-override);
+}
+
+.tree-node--ai-excl-direct {
+  background-color: var(--ai-exclude-bg);
+  box-shadow: inset 2px 0 0 var(--ai-exclude);
+  opacity: 0.68;
+}
+
+.tree-node--ai-excl-inherited {
+  background-color: var(--ai-exclude-bg-inherited);
+  box-shadow: inset 2px 0 0 var(--ai-exclude-border);
+  opacity: 0.56;
+}
+
+.tree-node--ai-excl-direct .tree-node-name,
+.tree-node--ai-excl-inherited .tree-node-name {
+  text-decoration: line-through;
+  color: var(--ai-exclude-muted);
+}
+
+.tree-node--ai-meta-direct {
+  background-color: var(--ai-meta-bg);
+  box-shadow: inset 2px 0 0 var(--ai-meta);
+}
+
+.tree-node--ai-meta-direct .tree-node-name--folder {
+  color: var(--ai-meta);
+}
+
+.tree-node--ai-meta-inherited {
+  background-color: var(--ai-meta-bg-inherited);
+  box-shadow: inset 2px 0 0 var(--ai-meta-border);
+}
+
+.tree-node--ai-review {
+  background-color: var(--ai-review-bg);
+  box-shadow: inset 2px 0 0 var(--ai-review-border);
+}
+
+.tree-node--located {
+  outline: 1px solid var(--ai-primary);
+  background-color: var(--ai-primary-bg) !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tree-node--located {
+    animation: aiLocateFlash 1.6s ease-out;
+  }
+}
+
+@keyframes aiLocateFlash {
+  0% { box-shadow: inset 0 0 0 2px var(--ai-primary); background-color: rgba(255, 122, 0, 0.28); }
+  100% { box-shadow: inset 0 0 0 1px transparent; }
+}
+
+.ai-tree-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  height: 15px;
+  border-radius: 3px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  margin-right: 6px;
+  flex-shrink: 0;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ai-tree-badge--desc-excl {
+  background-color: var(--ai-exclude-bg);
+  border: 1px dashed var(--ai-exclude-border);
+  color: var(--ai-exclude);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.ai-tree-badge--desc-meta {
+  background-color: var(--ai-meta-bg);
+  border: 1px dashed var(--ai-meta-border);
+  color: var(--ai-meta);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.ai-tree-badge--desc-review {
+  background-color: var(--ai-review-bg);
+  border: 1px dashed var(--ai-review-border);
+  color: var(--ai-review);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.ai-tree-badge--keep {
+  background-color: var(--ai-keep-override-bg);
+  border: 1px solid var(--ai-keep-override-border);
+  color: var(--ai-keep-override);
+}
+
+.ai-tree-badge--excl-direct {
+  background-color: var(--ai-exclude-bg);
+  border: 1px solid var(--ai-exclude-border);
+  color: var(--ai-exclude);
+}
+
+.ai-tree-badge--excl-inherited {
+  background-color: var(--ai-exclude-bg-inherited);
+  border: 1px dashed var(--ai-exclude-border);
+  color: var(--ai-exclude-muted);
+  font-weight: 600;
+}
+
+.ai-tree-badge--meta-direct {
+  background-color: var(--ai-meta-bg);
+  border: 1px solid var(--ai-meta-border);
+  color: var(--ai-meta);
+}
+
+.ai-tree-badge--meta-inherited {
+  background-color: var(--ai-meta-bg-inherited);
+  border: 1px dashed var(--ai-meta-border);
+  color: var(--ai-meta-muted);
+  font-weight: 600;
+}
+
+.ai-tree-badge--review {
+  background-color: var(--ai-review-bg);
+  border: 1px solid var(--ai-review-border);
+  color: var(--ai-review);
+}
+
+.ai-tokens-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ai-tokens-label--excl {
+  color: var(--ai-exclude);
+}
+
+.ai-tokens-label--meta {
+  color: var(--ai-meta);
+}

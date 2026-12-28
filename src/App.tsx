@@ -15,13 +15,23 @@ export default function App() {
   });
   
   const [isDragging, setIsDragging] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'loading' | 'error'>('idle');
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'loading' | 'error'>(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    return searchParams.get('port') && searchParams.get('token') ? 'loading' : 'idle';
+  });
   const isDraggingRef = useRef(false);
 
   const { t, i18n } = useTranslation();
   const language = useFileStore((s) => s.globalSettings.language);
   const loadFromIdeSync = useFileStore((s) => s.loadFromIdeSync);
+  const initAiSubsystem = useFileStore((s) => s.initAiSubsystem);
   const { showToast } = useToast();
+
+  useEffect(() => {
+    void initAiSubsystem().catch(() => {
+      // Non-blocking boot: private browsing / IDB unavailability never breaks core app
+    });
+  }, [initAiSubsystem]);
 
   useEffect(() => {
     if (language === 'auto') {
@@ -38,8 +48,6 @@ export default function App() {
     const token = searchParams.get('token');
 
     if (port && token) {
-      setSyncStatus('loading');
-      
       // Очищаємо URL для приватності
       window.history.replaceState({}, document.title, window.location.pathname);
 

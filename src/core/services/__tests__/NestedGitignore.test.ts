@@ -3,6 +3,7 @@ import type { FileNode, GitignoreScopeMap, LocalFilters } from '@/core/types/fil
 import { DEFAULT_GLOBAL_SETTINGS } from '@/store/constants';
 import { PREDEFINED_OPTIMIZATION_RULES } from '@/core/constants/optimization.constants';
 import { DEFAULT_CSHARP_COMPRESSION_OPTIONS } from '@/core/constants/csharp-compression.constants';
+import { DEFAULT_FILE_NODE_AI_FIELDS } from '@/core/utils/node-eligibility.utils';
 import { computeNodes } from '@/store/helpers/node.helper';
 import { evaluateGitignoreFullPath, parseGitignoreContent } from '../IgnoreService';
 import { reconcileFileTree } from '@/core/utils/reconcile.utils';
@@ -35,6 +36,7 @@ function makeNode(
     csharpCompressionLevel: 'none',
     csharpCompressionSource: 'default',
     csharpCompressionAnchorPath: null,
+    ...DEFAULT_FILE_NODE_AI_FIELDS,
   };
 }
 

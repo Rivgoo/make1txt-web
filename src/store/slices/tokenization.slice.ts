@@ -9,6 +9,7 @@ import type {
 } from '@/core/types/worker.types';
 import { estimateTokenCount } from '@/core/utils/stats.utils';
 import { computeFileEffectiveConfigHash } from '@/core/utils/optimization.utils';
+import { isFileBodyExported } from '@/core/utils/node-eligibility.utils';
 import { DEFAULT_CSHARP_COMPRESSION_OPTIONS } from '@/core/constants/csharp-compression.constants';
 import { MAX_AUTO_TOKENS } from '../constants';
 
@@ -83,19 +84,14 @@ export const createTokenizationSlice: StateCreator<FileStore, [], [], Tokenizati
 
     let estimatedTokens = 0;
     for (const node of nodes) {
-      if (
-        !node.isDirectory &&
-        node.isSelected &&
-        !node.isIgnored &&
-        node.outputMode === 'full'
-      ) {
+      if (isFileBodyExported(node)) {
         const effHash = computeFileEffectiveConfigHash(
           node.relativePath,
           isRegexActive,
           appliedOptimizationRules,
           isCSharpEnabled,
           node.csharpCompressionLevel,
-          csharpOptions
+          csharpOptions,
         );
         const optEntry = optimizedMetricsMap[node.id];
         const hasValidOpt =
@@ -155,13 +151,9 @@ export const createTokenizationSlice: StateCreator<FileStore, [], [], Tokenizati
     const filesToTokenize: TokenizerFileItem[] = [];
 
     for (const n of nodes) {
-      // Structure-only files do NOT emit body content -> skip expensive tokenization
-      if (
-        n.isDirectory ||
-        !n.isSelected ||
-        n.isIgnored ||
-        n.outputMode === 'structure-only'
-      ) {
+      // Structure-only AND AI-excluded files do NOT emit body content -> skip tokenization
+      // (cached baseMetricsMap entries remain preserved for instant 0ms AI toggle-off!)
+      if (!isFileBodyExported(n)) {
         continue;
       }
 
@@ -171,7 +163,7 @@ export const createTokenizationSlice: StateCreator<FileStore, [], [], Tokenizati
         appliedOptimizationRules,
         isCSharpEnabled,
         n.csharpCompressionLevel,
-        csharpOptions
+        csharpOptions,
       );
       const optActiveForFile = effHash !== 'none';
 
@@ -226,12 +218,17 @@ export const createTokenizationSlice: StateCreator<FileStore, [], [], Tokenizati
       set({ tokenizerWorker: null, isTokenizing: false, pendingReevaluate: false });
     }
 
+    // Guard for Node/Vitest environments where browser Worker is unavailable
+    if (typeof Worker === 'undefined') {
+      return;
+    }
+
     const runId = get().tokenizationRunId + 1;
     let worker = get().tokenizerWorker;
     if (!worker) {
       worker = new Worker(
         new URL('@/core/workers/tokenizer.worker.ts', import.meta.url),
-        { type: 'module' }
+        { type: 'module' },
       );
     }
 
@@ -359,7 +356,7 @@ export const createTokenizationSlice: StateCreator<FileStore, [], [], Tokenizati
               }
             }
             return item;
-          })
+          }),
         );
         dispatchToWorker(hydrated);
       })();

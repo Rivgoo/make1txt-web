@@ -15,6 +15,7 @@ import type { ExportFormat } from '@/core/types/zip-export.types';
 import { QuickSettings } from './components/QuickSettings';
 import { AdvancedSettingsModal } from './components/AdvancedSettingsModal';
 import { ProfilesModal } from './components/ProfilesModal';
+import { AiFilterControlCard } from '@/features/ai-filter/components/AiFilterControlCard';
 import { useGenerator } from './hooks/useGenerator';
 import { useHotkey } from './hooks/useHotkey';
 import '../layout/Layout.css';
@@ -117,6 +118,9 @@ export function ControlPanel() {
       stats.tokens,
     );
   const hasStructureSavings = stats.structureOnlyFiles > 0;
+  const totalAiSavedTokens = stats.aiExcludedSavedTokens + stats.aiDemotedSavedTokens;
+  const hasAiTelemetry =
+    stats.aiExcludedFiles > 0 || stats.aiDemotedMetaFiles > 0 || totalAiSavedTokens > 0;
   const savedTokens = stats.baseTokens - stats.tokens;
   const totalSelectedCs =
     stats.csharpLevelCounts.none +
@@ -184,6 +188,7 @@ export function ControlPanel() {
 
           <main className="panel-content">
             <QuickSettings />
+            <AiFilterControlCard />
 
             <div>
               <div className="stats-header" onClick={toggleStats}>
@@ -198,9 +203,19 @@ export function ControlPanel() {
                   <div className="stat-box">
                     <span className="stat-label"><IconFiles size={14} /> {t('stats.selected')}</span>
                     <span className="stat-value">{stats.selectedFiles} <small>/ {stats.totalFiles}</small></span>
-                    {hasStructureSavings && (
+                    {(hasStructureSavings || stats.aiExcludedFiles > 0 || stats.aiDemotedMetaFiles > 0) && (
                       <span className="stat-subtext">
-                        ({stats.fullSelectedFiles} full · <span className="stat-cyan">{stats.structureOnlyFiles} meta</span>)
+                        ({stats.fullSelectedFiles} full
+                        {hasStructureSavings && (
+                          <> · <span className="stat-cyan">{stats.structureOnlyFiles} meta</span></>
+                        )}
+                        {stats.aiDemotedMetaFiles > 0 && (
+                          <> · <span className="stat-indigo">{stats.aiDemotedMetaFiles} ai-meta</span></>
+                        )}
+                        {stats.aiExcludedFiles > 0 && (
+                          <> · <span className="stat-rose">{stats.aiExcludedFiles} ai-excl</span></>
+                        )}
+                        )
                       </span>
                     )}
                   </div>
@@ -244,7 +259,7 @@ export function ControlPanel() {
                     </div>
                   </div>
 
-                  {(hasSavings || hasStructureSavings) && (
+                  {(hasSavings || hasStructureSavings || hasAiTelemetry) && (
                     <div className="stat-box">
                       <span className="stat-label"><IconWand size={14} /> {t('optimization.tokensSaved')}</span>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
@@ -260,6 +275,11 @@ export function ControlPanel() {
                         {hasStructureSavings && (
                           <span className="stat-subtext stat-cyan" style={{ fontWeight: 600 }}>
                             -{stats.structureOnlySavedTokens.toLocaleString()} (meta-only)
+                          </span>
+                        )}
+                        {totalAiSavedTokens > 0 && (
+                          <span className="stat-subtext stat-indigo" style={{ fontWeight: 600 }}>
+                            -{totalAiSavedTokens.toLocaleString()} (AI)
                           </span>
                         )}
                       </div>

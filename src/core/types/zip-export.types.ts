@@ -78,6 +78,7 @@ export interface TreeNodeSnapshot {
   parentId: string | null;
   isSelected: boolean;
   isIgnored: boolean;
+  isAiExcluded?: boolean;
   outputMode: OutputMode;
   outputModeSource: OutputModeSource;
 }

@@ -25,6 +25,35 @@ import type {
   RuleImportStrategy,
 } from '@/core/types/profile-migration.types';
 import type { ExportFormat, GeneratedZipResult } from '@/core/types/zip-export.types';
+import type {
+  AiDispositionPolicy,
+  AiTaskBrief,
+  AiVerdictTier,
+  CompiledAiRuleSet,
+} from '@/core/ai/domain/models/curation.types';
+import type {
+  AiProviderError,
+  GeminiModelInfo,
+  ThinkingEffortPreset,
+} from '@/core/ai/domain/models/gemini.types';
+import type { PreflightQuotaDecision } from '@/core/ai/domain/models/quota.types';
+import type {
+  AiFilterSession,
+  AiFilterSessionSummary,
+  AiPipelineStatus,
+  SavedAiFilterState,
+} from '@/core/ai/domain/models/session.types';
+import type {
+  CSharpMetaModeForAi,
+  SnapshotScopeMode,
+} from '@/core/ai/domain/models/snapshot.types';
+import type {
+  GeminiKeyMeta,
+  KeyStorageMode,
+  VaultStatus,
+} from '@/core/ai/domain/models/vault.types';
+import type { PreparedAiFilterRun } from '@/core/ai/application/RunAiContextFilterUseCase';
+import type { BulkReviewResolveStrategy } from '@/core/ai/domain/algebra/AiOverrideAlgebra';
 
 export interface FolderStat {
   total: number;
@@ -48,6 +77,11 @@ export interface FolderStat {
   optimizedFilesCount: number;
   csharpTotal: number;
   csharpCompressedCount: number;
+  // Optional AI folder counters (populated by FileBrowser in Phase 12)
+  aiExcludedCount?: number;
+  aiExcludedSavedTokens?: number;
+  aiDemotedCount?: number;
+  aiReviewCount?: number;
 }
 
 export interface DirectorySlice {
@@ -215,6 +249,125 @@ export interface OptimizationSlice {
   applyOptimization: () => void;
 }
 
+export interface AiFilterSlice {
+  // 1. Vault & Model Catalog State (STRICTLY SECRET-FREE)
+  vaultStatus: VaultStatus | null;
+  keyProfiles: GeminiKeyMeta[];
+  activeKeyId: string | null;
+  availableModels: GeminiModelInfo[];
+  selectedModelId: string | null;
+  showPaidModels: boolean;
+  isDiscoveringModels: boolean;
+  hasAcceptedPrivacyConsent: boolean;
+
+  // 2. Active Orthogonal AI Filter Layer State
+  isAiFilterActive: boolean;
+  activeAiSession: AiFilterSession | null;
+  aiCompiledRuleSet: CompiledAiRuleSet | null;
+  aiDispositionPolicy: AiDispositionPolicy;
+  aiUserOverrides: Record<string, AiVerdictTier>;
+  showAiExcludedInTree: boolean;
+  recentAiSessions: AiFilterSessionSummary[];
+  /** Informational label when restored from a portable profile (without full session transcript). */
+  aiRestoredTaskSummary: string | null;
+  aiRestoredModelId: string | null;
+
+  // 3. Pipeline Execution FSM State
+  aiRunStatus: AiPipelineStatus;
+  aiRunProgress: {
+    phase: string;
+    processed: number;
+    total: number;
+    waitMs?: number;
+  } | null;
+  aiRunAbortController: AbortController | null;
+  lastAiError: AiProviderError | null;
+  lastAiValidationFailure: {
+    code: string;
+    message: string;
+    rawJsonText: string;
+    thoughtSummary: string | null;
+  } | null;
+  lastPreflightDecision: PreflightQuotaDecision | null;
+  pendingPreparedRun: PreparedAiFilterRun | null;
+  pendingRunOptions: {
+    thinkingEffort?: ThinkingEffortPreset;
+    includeThoughtSummary?: boolean;
+    maxOutputTokens?: number;
+  } | null;
+
+  // 4. Vault & Model Actions
+  initAiSubsystem: () => Promise<void>;
+  acceptAiPrivacyConsent: () => Promise<void>;
+  saveGeminiKey: (params: {
+    label: string;
+    rawSecret: string;
+    storageMode: KeyStorageMode;
+    projectGroupId?: string;
+  }) => Promise<{ keyMeta: GeminiKeyMeta; valid: boolean; error: AiProviderError | null }>;
+  testGeminiKey: (
+    keyId: string,
+  ) => Promise<{ valid: boolean; error: AiProviderError | null }>;
+  deleteGeminiKey: (keyId: string) => Promise<void>;
+  selectGeminiKey: (keyId: string | null) => Promise<void>;
+  updateGeminiKeyMetadata: (
+    keyId: string,
+    patch: Partial<Pick<GeminiKeyMeta, 'label' | 'projectGroupId'>>,
+  ) => Promise<void>;
+  refreshGeminiModels: (forceNetwork?: boolean) => Promise<void>;
+  setSelectedModelId: (modelId: string | null) => void;
+  setShowPaidModels: (show: boolean) => void;
+  setAiVaultPassphrase: (passphrase: string) => Promise<VaultStatus>;
+  unlockAiVault: (passphrase: string) => Promise<boolean>;
+  lockAiVault: () => Promise<void>;
+
+  // 5. Execution Pipeline Actions
+  startAiContextFilter: (params: {
+    taskBrief: AiTaskBrief;
+    metaMode: CSharpMetaModeForAi;
+    scopeMode: SnapshotScopeMode;
+    thinkingEffort?: ThinkingEffortPreset;
+    includeThoughtSummary?: boolean;
+    maxOutputTokens?: number;
+  }) => Promise<void>;
+  confirmPreflightAndDispatch: () => Promise<void>;
+  cancelAiRun: () => void;
+  clearAiError: () => void;
+
+  // 6. Non-Destructive Layer & Triage Actions
+  setAiFilterActive: (active: boolean) => { autoEnabledTree: boolean };
+  setAiDispositionPolicy: (
+    patch: Partial<AiDispositionPolicy>,
+  ) => { autoEnabledTree: boolean };
+  setShowAiExcludedInTree: (show: boolean) => void;
+  clearActiveAiFilter: () => void;
+  setNodeAiOverride: (relativePath: string, verdict: AiVerdictTier) => void;
+  clearNodeAiOverride: (relativePath: string) => void;
+  clearAllAiOverrides: () => void;
+  bulkResolveAiReviewTier: (strategy: BulkReviewResolveStrategy) => void;
+
+  // 7. Discrepancy Reconciliation Actions
+  acceptDiscrepancySuggestion: (itemId: string, chosenNodePaths: string[]) => void;
+  acceptAllHighConfidenceDiscrepancies: () => number;
+  remapDiscrepancyManualPaths: (itemId: string, manualNodePaths: string[]) => void;
+  dismissDiscrepancy: (itemId: string) => void;
+  revertDiscrepancyResolution: (itemId: string) => void;
+
+  // 8. Session History, Resync & Portable Profile Hooks
+  loadAiSessionHistoryForWorkspace: (workspaceRootName: string) => Promise<void>;
+  restoreAiSessionFromHistory: (sessionId: string) => Promise<void>;
+  deleteAiSessionFromHistory: (sessionId: string) => Promise<void>;
+  reconcileAiFilterOnResync: (
+    existingPaths: Set<string>,
+    addedCount: number,
+    deletedCount: number,
+  ) => void;
+  hydrateAiFilterFromSavedState: (
+    saved: SavedAiFilterState | null | undefined,
+  ) => void;
+  resetWorkspaceAiFilterState: () => void;
+}
+
 export interface FileStore
   extends DirectorySlice,
     SettingsSlice,
@@ -222,4 +375,5 @@ export interface FileStore
     SelectionSlice,
     TokenizationSlice,
     ProfilesSlice,
-    OptimizationSlice {}
+    OptimizationSlice,
+    AiFilterSlice {}

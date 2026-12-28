@@ -8,12 +8,12 @@ import { DEFAULT_CSHARP_COMPRESSION_OPTIONS } from '@/core/constants/csharp-comp
 export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlice> = (set, get) => ({
   toggleSelection: (id, checked) => {
     set((state) => {
-      const target = state.nodes.find(n => n.id === id);
+      const target = state.nodes.find((n) => n.id === id);
       if (!target || target.isIgnored) return state;
 
       const pathPrefix = `${target.relativePath}/`;
 
-      const newNodes = state.nodes.map(node => {
+      const newNodes = state.nodes.map((node) => {
         if (node.isIgnored) return node;
         if (node.id === id || node.relativePath.startsWith(pathPrefix)) {
           return { ...node, isSelected: checked };
@@ -28,12 +28,12 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
 
   setDirectChildrenSelection: (folderId, checked) => {
     set((state) => {
-      const target = state.nodes.find(n => n.id === folderId);
+      const target = state.nodes.find((n) => n.id === folderId);
       if (!target || !target.isDirectory || target.isIgnored) return state;
 
       const pathPrefix = `${target.relativePath}/`;
 
-      const updatedDirectChildren = state.nodes.map(node => {
+      const updatedDirectChildren = state.nodes.map((node) => {
         if (node.parentId === folderId && !node.isDirectory && !node.isIgnored) {
           return { ...node, isSelected: checked };
         }
@@ -41,14 +41,23 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
       });
 
       const hasAnySelectedDescendant = updatedDirectChildren.some(
-        node => !node.isDirectory && !node.isIgnored && node.isSelected && node.relativePath.startsWith(pathPrefix)
+        (node) =>
+          !node.isDirectory &&
+          !node.isIgnored &&
+          node.isSelected &&
+          node.relativePath.startsWith(pathPrefix),
       );
 
-      const newNodes = updatedDirectChildren.map(node => {
+      const newNodes = updatedDirectChildren.map((node) => {
         if (node.id === folderId) {
           return { ...node, isSelected: checked ? true : hasAnySelectedDescendant };
         }
-        if (checked && node.isDirectory && !node.isIgnored && target.relativePath.startsWith(`${node.relativePath}/`)) {
+        if (
+          checked &&
+          node.isDirectory &&
+          !node.isIgnored &&
+          target.relativePath.startsWith(`${node.relativePath}/`)
+        ) {
           return { ...node, isSelected: true };
         }
         return node;
@@ -61,20 +70,26 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
 
   toggleExpand: (id) => {
     set((state) => ({
-      nodes: state.nodes.map(node => node.id === id ? { ...node, isExpanded: !node.isExpanded } : node)
+      nodes: state.nodes.map((node) =>
+        node.id === id ? { ...node, isExpanded: !node.isExpanded } : node,
+      ),
     }));
   },
 
   selectAll: () => {
     set((state) => ({
-      nodes: state.nodes.map(node => node.isIgnored ? node : { ...node, isSelected: true })
+      nodes: state.nodes.map((node) =>
+        node.isIgnored ? node : { ...node, isSelected: true },
+      ),
     }));
     get().evaluateTokenization();
   },
 
   deselectAll: () => {
     set((state) => ({
-      nodes: state.nodes.map(node => node.isIgnored ? node : { ...node, isSelected: false })
+      nodes: state.nodes.map((node) =>
+        node.isIgnored ? node : { ...node, isSelected: false },
+      ),
     }));
     get().evaluateTokenization();
   },
@@ -111,6 +126,16 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
     let optimizationSavedTokens = 0;
     let compressedCSharpFiles = 0;
 
+    // Orthogonal AI Filter Layer accounting (zero double-counting with manual L5 structure-only)
+    let aiExcludedFiles = 0;
+    let aiExcludedSavedBytes = 0;
+    let aiExcludedSavedTokens = 0;
+    let aiDemotedMetaFiles = 0;
+    let aiDemotedSavedBytes = 0;
+    let aiDemotedSavedTokens = 0;
+    let aiReviewFiles = 0;
+    let aiUnresolvedReviewFiles = 0;
+
     const csharpLevelCounts: Record<CSharpCompressionLevel, number> = {
       none: 0,
       clean: 0,
@@ -128,21 +153,43 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
       if (!node.isIgnored) totalFiles++;
 
       if (node.isSelected && !node.isIgnored) {
-        selectedFiles++;
-
         const baseEntry = baseMetricsMap[node.id];
         const rawBytes = baseEntry?.bytes ?? node.sizeBytes;
         const baseExact = baseEntry?.exactTokens ?? null;
         const fileBaseTokens =
           baseExact !== null ? baseExact : estimateTokenCount(rawBytes);
 
+        if (node.aiVerdict === 'review') {
+          aiReviewFiles++;
+          if (node.aiVerdictSource !== 'user_override') {
+            aiUnresolvedReviewFiles++;
+          }
+        }
+
+        // Branch 1: Hard AI exclusion (omitted from final bundle)
+        if (node.isAiExcluded) {
+          aiExcludedFiles++;
+          aiExcludedSavedBytes += rawBytes;
+          aiExcludedSavedTokens += fileBaseTokens;
+          continue;
+        }
+
+        selectedFiles++;
+
+        // Branch 2: Structure-Only / Meta-Only (either manual L5 or AI-demoted L3/L4)
         if (node.outputMode === 'structure-only') {
           structureOnlyFiles++;
           structureOnlySavedBytes += rawBytes;
           structureOnlySavedTokens += fileBaseTokens;
+          if (node.isAiDemotedToMeta) {
+            aiDemotedMetaFiles++;
+            aiDemotedSavedBytes += rawBytes;
+            aiDemotedSavedTokens += fileBaseTokens;
+          }
           continue;
         }
 
+        // Branch 3: Full exported body
         fullSelectedFiles++;
         totalSizeBytes += rawBytes;
         baseTokens += fileBaseTokens;
@@ -164,7 +211,7 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
           appliedOptimizationRules,
           isCSharpEnabled,
           node.csharpCompressionLevel,
-          csharpOptions
+          csharpOptions,
         );
 
         const optEntry = optimizedMetricsMap[node.id];
@@ -216,6 +263,14 @@ export const createSelectionSlice: StateCreator<FileStore, [], [], SelectionSlic
       csharpLevelCounts,
       isExactTokens,
       isBaseExactTokens,
+      aiExcludedFiles,
+      aiExcludedSavedBytes,
+      aiExcludedSavedTokens,
+      aiDemotedMetaFiles,
+      aiDemotedSavedBytes,
+      aiDemotedSavedTokens,
+      aiReviewFiles,
+      aiUnresolvedReviewFiles,
     };
-  }
+  },
 });

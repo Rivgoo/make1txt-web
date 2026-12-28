@@ -248,3 +248,28 @@
 .cm-cs-level-btn.active.level-l2 { color: var(--comp-l2); border-color: var(--comp-l2); background: var(--comp-l2-bg); }
 .cm-cs-level-btn.active.level-l3 { color: var(--comp-l3); border-color: var(--comp-l3); background: var(--comp-l3-bg); }
 .cm-cs-level-btn.active.level-l4 { color: var(--comp-l4); border-color: var(--comp-l4); background: var(--comp-l4-bg); }
+
+/* AI Context Filter context menu actions */
+.context-menu-action.action-ai-keep {
+  color: var(--ai-keep-override);
+}
+
+.context-menu-action.action-ai-keep:hover:not(:disabled) {
+  background-color: var(--ai-keep-override-bg);
+}
+
+.context-menu-action.action-ai-review {
+  color: var(--ai-review);
+}
+
+.context-menu-action.action-ai-review:hover:not(:disabled) {
+  background-color: var(--ai-review-bg);
+}
+
+.context-menu-action.action-ai-exclude {
+  color: var(--ai-exclude);
+}
+
+.context-menu-action.action-ai-exclude:hover:not(:disabled) {
+  background-color: var(--ai-exclude-bg);
+}
